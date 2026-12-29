@@ -31,7 +31,7 @@ AstraDesk 提供本机 stdio MCP 服务。客户端每次拉起 `AstraDesk.exe m
 
 `qwen` 和 `dsh` 从 0.5.2 起提供。0.5.1 可用 `--agent qwen mcp-config generic --only astradesk_status --read-only` 生成 Qwen Code 片段。DSH 的旧版转换示例见[指南](DSH.md#astradesk-051)。
 
-只想确认桌面是否可用时，可用 [OpenClaw](openclaw/README.md) 或 [DeepChat 与 AgentScope](STATUS-CLIENTS.md) 的只读示例。它们只开放 `astradesk_status`，可区分后台离线和桌面未启动。状态可能包含用户名和本地路径，请使用可信模型。
+只想确认桌面是否可用时，可用 [OpenClaw](openclaw/README.md) 或 [DeepChat、AgentScope、Agno 和 LlamaIndex](STATUS-CLIENTS.md) 的只读示例。它们只开放 `astradesk_status`，可区分后台离线和桌面未启动。状态可能包含用户名和本地路径，请使用可信模型。
 
 合并到相应客户端的配置后重新加载，先测试 `astradesk_status`。`daemonRunning=false` 说明服务尚未连接到 AstraDesk 守护进程。启动相同路径、通道、状态目录的查看器。更换安装位置后重新生成配置。客户端版本、实际联通检查见[验证记录](VERIFICATION.md)。
 
