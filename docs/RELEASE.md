@@ -14,7 +14,7 @@ EXE 内嵌同一份 x64 MSI。两种安装方式共用升级标识、快捷方�
 使用[构建工具链](VERIFICATION.md)和 WiX Toolset 5。源码编译及本地打包无需发布密钥。
 
 ```powershell
-.\tools\package.ps1 -OutputDirectory "$PWD\build\releases\v0.5.0"
+.\tools\package.ps1 -OutputDirectory "$PWD\build\releases\v0.5.1"
 ```
 
 ## 维护者发布
@@ -24,7 +24,7 @@ EXE 内嵌同一份 x64 MSI。两种安装方式共用升级标识、快捷方�
 3. 发布命令核验目标仓库、提交身份、清单与安装包，上传两个文件到草稿，检查 GitHub 摘要。Release 公开后才推送签名清单，最后通过程序使用的 WinHTTP 客户端重新下载核验。
 
 ```powershell
-$v = '0.5.0'
+$v = '0.5.1'
 git tag "v$v"
 .\tools\package.ps1 -OutputDirectory "$PWD\build\releases\v$v"
 .\tools\sign-update.ps1 -Version $v -Directory "$PWD\build\releases\v$v"

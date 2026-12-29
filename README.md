@@ -10,7 +10,7 @@
 [![MCP](https://img.shields.io/badge/MCP-stdio-222222?style=flat-square)](docs/MCP.md)
 [![License](https://img.shields.io/badge/license-MIT-3560e8?style=flat-square)](LICENSE)
 
-[**下载 EXE 一键安装版**](https://github.com/Moresyl/AstraDesk/releases/download/v0.5.0/AstraDesk-0.5.0-windows-x64-setup.exe)　·　[下载 MSI](https://github.com/Moresyl/AstraDesk/releases/download/v0.5.0/AstraDesk-0.5.0-windows-x64.msi)　·　[使用指南](docs/USAGE.md)
+[**下载 EXE 一键安装版**](https://github.com/Moresyl/AstraDesk/releases/download/v0.5.1/AstraDesk-0.5.1-windows-x64-setup.exe)　·　[下载 MSI](https://github.com/Moresyl/AstraDesk/releases/download/v0.5.1/AstraDesk-0.5.1-windows-x64.msi)　·　[使用指南](docs/USAGE.md)
 
 <img src="docs/images/home.png" width="900" alt="AstraDesk 首页和左侧导航">
 
