@@ -684,6 +684,13 @@ int RunElements() {
                 "disabled or absent control");
         s.Check(target(Json{{"name", "AstraDesk UIA"}, {"maxNodes", 1}, {"action", "invoke"}}, true)
                     .str("errorCode") == "incomplete_tree", "incomplete scan");
+        const auto shallow = desktop::InspectElements(hwnd, 60, 0, false);
+        const auto* rootOnly = shallow.find("result");
+        s.Check(rootOnly && rootOnly->intVal("count") == 1 && rootOnly->boolVal("depthLimitReached") &&
+                !rootOnly->boolVal("truncated"), "report a read-only depth boundary without visiting children");
+        const auto blocked = target(Json{{"name", "AstraDesk UIA"}, {"maxDepth", 0}, {"action", "invoke"}}, true);
+        s.Check(blocked.str("errorCode") == "incomplete_tree" && blocked.boolVal("depthLimitReached") &&
+                blocked.boolVal("truncated"), "refuse a single match with unexamined descendants");
         const auto toggled = target(toggle, true);
         const auto checked = [&] { return SendDlgItemMessageW(hwnd, 103, BM_GETCHECK, 0, 0) == BST_CHECKED; };
         for (int i = 0; i < 50 && !checked(); ++i) Sleep(10);

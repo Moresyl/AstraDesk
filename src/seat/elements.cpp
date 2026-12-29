@@ -148,25 +148,33 @@ Json Inspect(HWND window, int maxNodes, int maxDepth, bool requireForeground, co
     nodes.reserve(static_cast<size_t>(maxNodes));
     nodes.push_back({std::move(root), -1, 0});
     Json items = Json::array();
-    bool truncated = false, partial = false, timedOut = false;
+    bool truncated = false, partial = false, timedOut = false, depthLimitReached = false;
     for (size_t i = 0; i < nodes.size(); ++i) {
         const auto& node = nodes[i];
-        bool descend = node.depth < maxDepth;
+        const bool atLimit = node.depth == maxDepth;
+        depthLimitReached |= atLimit;
+        bool descend = true;
         auto item = Describe(node, i, descend);
         if (includeActions && !item.boolVal("password")) uia::DescribeActions(node.element.Get(), item);
         items.push(std::move(item));
         if (!descend || truncated || timedOut) continue;
+        // Reads stay within the requested depth. Before a write, distinguish
+        // a leaf from a subtree that could conceal another matching control.
+        // Never descend into a password control or retain out-of-scope data.
+        if (atLimit && action.empty()) continue;
         if (!sameWindow()) return changed();
         Element child;
         for (;;) {
             if (NowMs() - start >= 2500) { timedOut = true; break; }
             Element next;
-            const HRESULT hr = !child
+            const HRESULT hr = atLimit
+                ? walker->GetFirstChildElement(node.element.Get(), next.put())
+                : !child
                 ? walker->GetFirstChildElementBuildCache(node.element.Get(), cache.Get(), next.put())
                 : walker->GetNextSiblingElementBuildCache(child.Get(), cache.Get(), next.put());
             if (FAILED(hr)) { partial = true; break; }
             if (!next) break;
-            if (nodes.size() >= static_cast<size_t>(maxNodes)) { truncated = true; break; }
+            if (atLimit || nodes.size() >= static_cast<size_t>(maxNodes)) { truncated = true; break; }
             child = std::move(next);
             nodes.push_back({child, static_cast<int>(i), node.depth + 1});
         }
@@ -174,7 +182,7 @@ Json Inspect(HWND window, int maxNodes, int maxDepth, bool requireForeground, co
     if (!sameWindow()) return changed();
     Json result{{"hwnd", reinterpret_cast<intptr_t>(window)}, {"pid", pid}, {"count", items.size()},
                 {"truncated", truncated || timedOut}, {"partial", partial}, {"timedOut", timedOut},
-                {"maxDepth", maxDepth}, {"elapsedMs", NowMs() - start}};
+                {"maxDepth", maxDepth}, {"depthLimitReached", depthLimitReached}, {"elapsedMs", NowMs() - start}};
     if (target) {
         size_t count = 0, selected = 0;
         for (size_t i = 0; i < items.size(); ++i) {
