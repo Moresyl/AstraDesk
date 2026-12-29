@@ -24,7 +24,7 @@ AstraDesk runs a local MCP server. Codex, Claude Code and other MCP clients can 
 
 > Call only `astradesk_status`. Tell me whether `desktopAvailable` is true. Do not take screenshots or interact with apps.
 
-To check a button or menu without sharing screenshots, use the [read-only inspection skill](skills/astradesk-inspect/SKILL.md). For status checks, see [DeepSeek Harness](docs/DSH.md), [OpenClaw](docs/openclaw/README.md) or the [DeepChat, AgentScope, Agno and LlamaIndex examples](docs/STATUS-CLIENTS.md).
+To check a button or menu without sharing screenshots, use the [read-only inspection skill](skills/astradesk-inspect/SKILL.md). For status checks, see [DeepSeek Harness](docs/DSH.md), [OpenClaw](docs/openclaw/README.md) or the [DeepChat, Python and Java examples](docs/STATUS-CLIENTS.md).
 
 <div align="center">
 <img src="docs/images/mcp-read-en.png" width="41%" alt="MCP clients with read-only permissions selected">

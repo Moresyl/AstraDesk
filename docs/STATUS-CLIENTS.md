@@ -76,6 +76,38 @@ python .\llamaindex_status.py "C:\Apps\AstraDesk\AstraDesk.exe"
 
 脚本交替测试默认客户端和复用会话两种方式。预热后各测 6 轮，报告每轮发现工具并串行查询 10 次的总耗时中位数。若主进程离线或发生变化，脚本会停止计时。
 
+## Spring AI
+
+在 PowerShell 7 中切换到 AstraDesk 程序目录，导出仅含状态查询的配置。该文件含本机路径，保留在本机。
+
+```powershell
+.\AstraDesk.exe mcp-config generic --read-only --only astradesk_status |
+    Set-Content -Encoding utf8 "$HOME\astradesk-mcp.json"
+```
+
+在使用 `spring-ai-starter-mcp-client:2.1.1` 的 Spring Boot 应用中，添加以下配置。
+
+```properties
+spring.ai.mcp.client.type=SYNC
+spring.ai.mcp.client.stdio.servers-configuration=file:${user.home}/astradesk-mcp.json
+```
+
+从 `SyncMcpToolCallbackProvider` 取出状态工具。下面的 `mapper` 使用 Jackson 3 的 `JsonMapper`。仅对本例的单个文本块做解析。
+
+```java
+var callback = java.util.Arrays.stream(provider.getToolCallbacks())
+    .filter(tool -> tool.getToolDefinition().name().equals("astradesk_status"))
+    .findFirst().orElseThrow();
+var blocks = mapper.readTree(callback.call("{}"));
+if (!blocks.isArray() || blocks.size() != 1 || !blocks.get(0).path("text").isString()) {
+    throw new IllegalStateException("Unexpected MCP result");
+}
+var status = mapper.readTree(blocks.get(0).get("text").asString());
+System.out.println(status.path("state").asString());
+```
+
+在 Spring Boot 4.2.1、Spring AI 2.1.1 和 JDK 21 上，该回调返回一个只含 `text` 字段的块。主进程离线时回调仍可正常返回，需继续检查 `daemonRunning` 和 `desktopAvailable`。
+
 以上示例只验证隔离环境中的状态查询。DeepChat 1.2.0 覆盖会话配置、stdio 和结果处理模块，未测试图形界面。所有测试均未调用模型。
 
 [返回 MCP 接入指南](MCP.md)
