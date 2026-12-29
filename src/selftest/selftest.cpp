@@ -10,6 +10,7 @@
 #include "core/setup.h"
 #include "core/wts.h"
 #include "daemon/lease.h"
+#include "core/preconditions.h"
 #include "daemon/continuity.h"
 #include "daemon/ui.h"
 #include <wincodec.h>
@@ -1694,6 +1695,27 @@ void TestCapture(TestCase& out) {
 void TestStop(TestCase& out) {
     Suite s("host.stop");
     using daemon::StopOutcome;
+    int probes = 0;
+    auto lateHost = [&] {
+        precond::ExistingSeat seat;
+        seat.present = true;
+        seat.sessionId = 42;
+        seat.ours = ++probes >= 3;
+        seat.hostPid = seat.ours ? 71 : 0;
+        return seat;
+    };
+    auto wait = [](int) { return true; };
+    s.Check(daemon::VerifyStopHost(42, 0, lateHost, wait) == 71 && probes == 3,
+            "stop during launch waits for a verified identity");
+    s.Check(!daemon::VerifyStopHost(42, 72, lateHost, wait) && probes == 4 &&
+                !daemon::VerifyStopHost(43, 0, lateHost, wait) && probes == 5,
+            "never retry a known wrong host or different session");
+    probes = 0;
+    s.Check(!daemon::VerifyStopHost(42, 0, lateHost, [](int) { return false; }) && probes == 1,
+            "shutdown interrupts an identity retry");
+    probes = 0;
+    s.Check(!daemon::VerifyStopHost(42, 71, lateHost, wait) && probes == 2,
+            "an established host gets one retry before failing closed");
     // Virtual clock. The real failure first timed out at 10s, lost RDP at
     // 16s and only reached stopped at 34s. Never touch a live child here.
     auto replay = [&](uint64_t goneMs, uint64_t hostLostMs, bool accepted, uint64_t shutdownMs,

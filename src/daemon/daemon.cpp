@@ -1104,9 +1104,14 @@ bool Daemon::BeginStartOnUi(const DisplaySpec& spec, bool prompt, bool reuseExis
     SetState("starting", i18n::Tr("home.connecting"));
     UpdateViewerVisibilityOnUi();
     UpdateUi();
-    RunBackground([this, spec, prompt, reuseExisting, generation] {
+    if (!RunBackground([this, spec, prompt, reuseExisting, generation] {
         StartWorker(spec, prompt, reuseExisting, generation);
-    });
+    })) {
+        startActive_ = false;
+        stateCv_.notify_all();
+        SetState("error", i18n::Tr("err.workerUnavailable"));
+        return false;
+    }
     return true;
 }
 
@@ -1225,7 +1230,7 @@ void Daemon::StartSeatOnUi() {
     const std::string channel = channel_;
     const DWORD daemonPid = GetCurrentProcessId();
     const bool elevated = elevated_;
-    RunBackground([this, channel, daemonPid, elevated, generation] {
+    if (!RunBackground([this, channel, daemonPid, elevated, generation] {
         ScopeExit finish([this] { hostStarting_ = false; stateCv_.notify_all(); });
         auto cancelled = [this, generation] {
             return stopRequested_.load() || shuttingDown_.load() || generation != startGen_.load();
@@ -1333,7 +1338,11 @@ void Daemon::StartSeatOnUi() {
                 if (ui_ && StateSnapshot() == "ready") ui_->Toast(i18n::Tr("toast.seatReady"));
             },
             15000);
-    });
+    })) {
+        hostStarting_ = false;
+        stateCv_.notify_all();
+        if (IsStartingState()) SetState("error", i18n::Tr("err.workerUnavailable"));
+    }
 }
 
 void Daemon::StopSeatOnUi(bool kill) {
@@ -1372,12 +1381,20 @@ std::string Daemon::StopSeatBlocking(bool kill) {
         pid = hostPid_;
     }
     if (!target || shuttingDown_) return {};
+    auto wait = [this](int ms) {
+        std::unique_lock lock(mu_);
+        return !stateCv_.wait_for(lock, std::chrono::milliseconds(ms), [this] { return shuttingDown_.load(); });
+    };
     const auto outcome = StopTrackedSession(
         [target] { return wts::SessionGone(target); },
         [&] {
-            const auto owner = precond::ExistingChildSession(channel_);
-            if (!owner.ours || !owner.hostPid || owner.sessionId != target || (pid && owner.hostPid != pid)) return false;
-            pid = owner.hostPid;
+            const DWORD verified = VerifyStopHost(target, pid, [this] {
+                return precond::ExistingChildSession(channel_);
+            }, wait);
+            if (!verified) return false;
+            std::lock_guard lock(mu_);
+            if (shuttingDown_ || sessionId_ != target || (hostPid_ && hostPid_ != verified)) return false;
+            pid = hostPid_ = verified;
             return true;
         },
         [&] {
@@ -1388,11 +1405,7 @@ std::string Daemon::StopSeatBlocking(bool kill) {
             log::Info("seat: Windows accepted logoff of session {}", target);
             return true;
         },
-        [] { return NowMs(); },
-        [this](int ms) {
-            std::unique_lock lock(mu_);
-            return !stateCv_.wait_for(lock, std::chrono::milliseconds(ms), [this] { return shuttingDown_.load(); });
-        });
+        [] { return NowMs(); }, wait);
     switch (outcome) {
         case StopOutcome::Unverified: return i18n::Tr("err.stopUnverified");
         case StopOutcome::Refused: return i18n::Fmt("err.reclaimFailed", target);
@@ -1705,7 +1718,7 @@ void Daemon::CheckSeatHost(bool manual, bool prompt) {
     }
     const bool checkOwner = manual || StateSnapshot() == "detached";
     const auto generation = viewerGeneration_;
-    RunBackground([this, peer, checkOwner, manual, prompt, generation] {
+    if (!RunBackground([this, peer, checkOwner, manual, prompt, generation] {
         // Never block the window thread waiting for an RPC, especially during
         // a lock transition or just after the machine wakes up.
         DisplaySpec measured;
@@ -1781,7 +1794,7 @@ void Daemon::CheckSeatHost(bool manual, bool prompt) {
             if (ui_) ui_->Toast(i18n::Tr("toast.seatStopped"));
             RefreshDoctorAsync();
         });
-    });
+    })) checkingHost_ = false;
 }
 
 // ====================================================================== status snapshots

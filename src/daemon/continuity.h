@@ -9,6 +9,21 @@ namespace astra::daemon {
 
 enum class StopOutcome { Stopped, Unverified, Refused, StillRunning, Shutdown };
 
+// The session ID can arrive before its host publishes the identity pipe.
+// Retry only the read-only handshake, never logoff, and never switch targets.
+template <class Probe, class Wait>
+uint32_t VerifyStopHost(uint32_t target, uint32_t expectedPid, Probe probe, Wait wait) {
+    if (!target) return 0;
+    const int attempts = expectedPid ? 2 : 8;
+    for (int i = 0; i < attempts; ++i) {
+        const auto owner = probe();
+        if (!owner.present || owner.sessionId != target) return 0;
+        if (owner.ours) return !expectedPid || expectedPid == owner.hostPid ? owner.hostPid : 0;
+        if (i + 1 == attempts || !wait(200)) break;
+    }
+    return 0;
+}
+
 // Issue at most one request, after authenticating the tracked host. Once
 // accepted, the host normally exits *before* Windows removes the session.
 // Keep observing the original ID even when the RDP control and pipe are gone.
