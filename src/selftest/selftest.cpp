@@ -158,6 +158,8 @@ void TestStrings(TestCase& out) {
 
     s.Equal(Paths::SanitizeChannel("My Channel!@#/..\\x"), std::string("MyChannelx"), "SanitizeChannel");
     s.Equal(Paths::SanitizeChannel(""), std::string("main"), "SanitizeChannel empty");
+    s.Check(Paths::DaemonMutex("MaIn") == Paths::DaemonMutex("main"), "case-insensitive daemon slot");
+    s.Check(Paths::SeatSlotMutex("Demo") == Paths::SeatSlotMutex("demo"), "case-insensitive seat slot");
     s.Check(Paths::ControlPipe("main").find(L"astradesk-control-main") != std::wstring::npos, "ControlPipe name");
     s.Check(Paths::SeatPipe("a-b").find(L"astradesk-seat-a-b") != std::wstring::npos, "SeatPipe name");
 

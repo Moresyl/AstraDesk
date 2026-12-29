@@ -348,11 +348,13 @@ std::wstring SeatPipe(const std::string& channel) {
 }
 
 std::wstring DaemonMutex(const std::string& channel) {
-    return L"Local\\AstraDesk.Daemon." + Utf8ToWide(SanitizeChannel(channel));
+    // Windows pipe names ignore case, but named mutexes and events do not.
+    // Fold only the lock key so status and generated configs retain the spelling.
+    return L"Local\\AstraDesk.Daemon." + Utf8ToWide(Lower(SanitizeChannel(channel)));
 }
 
 std::wstring SeatSlotMutex(const std::string& channel) {
-    return L"Local\\AstraDesk.SeatSlot." + Utf8ToWide(SanitizeChannel(channel));
+    return L"Local\\AstraDesk.SeatSlot." + Utf8ToWide(Lower(SanitizeChannel(channel)));
 }
 
 }  // namespace Paths

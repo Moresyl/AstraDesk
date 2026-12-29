@@ -32,7 +32,7 @@ AstraDesk 的查看器、服务、命令行和 MCP 服务端共用同一个可�
 [流程图源文件](images/single-instance.json) · [Archify 3.5.0](https://github.com/tt-a1i/archify/releases/tag/v3.5.0) · [启动逻辑](../src/daemon/daemon.cpp) · [并发测试](../tools/single-instance.ps1)
 
 - 默认配置位于 `%LOCALAPPDATA%\AstraDesk`，包括 `config.json` 和滚动日志 `astradesk.log`。启动时将 `--state-dir` 转为绝对路径并传给相关进程。
-- 默认通道为 `main`。只有同时指定独立状态目录和非默认通道时才使用独立的通道互斥量。守护进程还用卷号和目录文件 ID 创建具名事件，通过不同通道、短路径或目录联接打开同一目录也会触发单实例检查。
+- 默认通道为 `main`。通道名与 Windows 命名管道一致，匹配时忽略大小写。只有同时指定独立状态目录和非默认通道时才使用独立的通道互斥量。守护进程还用卷号和目录文件 ID 创建具名事件，通过不同通道、短路径或目录联接打开同一目录也会触发单实例检查。
 - 唤回事件只请求显示窗口，不传递命令行参数。控制管道仍按通道隔离。旧版没有激活事件时，程序尝试通过控制管道调用 `seat.show`。
 
 ### 子会话的创建与停止

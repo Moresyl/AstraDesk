@@ -24,7 +24,7 @@ try {
 
 ## 隔离回归
 
-- `tools/single-instance.ps1` 用两个文件路径同时启动 12 次，检查只剩一个主进程。更换通道并在目录末尾加斜杠后，仍不能重复打开同一份配置。原进程退出后应能正常重启。另用测试信号检查普通启动会唤回窗口，隐藏和最小化启动不抢焦点。
+- `tools/single-instance.ps1` 从两个路径并发启动，同一通道和不同通道各测 12 次，共用目录时都只保留一个主进程。另用独立目录验证仅改变通道名大小写时不会重复启动。普通启动会发送唤回信号，隐藏和最小化启动不抢焦点。原进程退出后应能正常重启。
 - `tools/mcp-lifetime.ps1 -Rounds 2` 让两个只读 MCP 客户端连接同一测试主进程，轮换关闭顺序，检查另一端仍可查询且辅助进程正常退出。测试不启动桌面。此可选脚本需要 PowerShell 7.2+ 和 .NET 10 SDK，首次运行从 NuGet 还原 `ModelContextProtocol.Core` 2.5.0。
 - `tools/mcp-stateless.ps1` 模拟排队申请控制权时先关输入、先关输出和只关输入三种情况，检查原持有者、排队回复以及未送达的新租约能否及时回收。
 - `tools/clients-smoke.ps1 -NativeClients -ClaudeTurn` 用临时配置验证本机 Codex 和 Claude Code 能否加载[只读检查技能](../skills/astradesk-inspect/SKILL.md)的三工具连接。另用仅开放状态查询的配置和本地模拟回复验证 Claude Code 的工具调用。测试不需要账户或运行中的子会话。

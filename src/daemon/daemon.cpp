@@ -169,7 +169,7 @@ int Daemon::Run(HINSTANCE instance) {
     // All ordinary launches share one window, even from another install path
     // or with an overridden channel. A separate profile requires BOTH an
     // independent state directory and a non-default channel.
-    const bool isolated = channel_ != "main" &&
+    const bool isolated = Lower(channel_) != "main" &&
         _wcsicmp(Paths::StateDir().c_str(), Paths::DefaultStateDir().c_str()) != 0;
     const auto name = Paths::DaemonMutex(isolated ? channel_ : "main");
     const auto activation = name + L".Activate";
