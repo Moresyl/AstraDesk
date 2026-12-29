@@ -78,7 +78,57 @@ try {
     foreach ($child in $children) { $child.Dispose() }
 }
 
+# Race the directory claim without a shared channel mutex or an existing owner.
+# Each process has its own pipe, so we can verify and clean up even on failure.
+$contenders = @()
+$ownerStatus = $null
+try {
+    foreach ($i in 0..11) {
+        $id = 'qa' + [guid]::NewGuid().ToString('N').Substring(0, 14)
+        $target = @($exe,$copy)[$i % 2]
+        $alias = if ($i % 3) { $dir } else { "$dir/" }
+        $proc = Start-Process -FilePath $target -WindowStyle Hidden -PassThru -ArgumentList `
+            "--channel $id --hidden --state-dir ""$alias"""
+        $contenders += [pscustomobject]@{ Exe=$target; Channel=$id; StateDir=$dir; Process=$proc }
+    }
+    $end = [DateTime]::UtcNow.AddSeconds(15)
+    do {
+        $alive = @($contenders | Where-Object { !$_.Process.HasExited })
+        if ($alive.Count -eq 1) {
+            try {
+                $ownerStatus = Get-AstraResult $alive[0] @{op='status'} 1000
+                break
+            } catch { }
+        }
+        Start-Sleep -Milliseconds 100
+    } while ($alive.Count -and [DateTime]::UtcNow -lt $end)
+    Assert-Astra ($alive.Count -eq 1 -and $ownerStatus.daemonPid -eq $alive[0].Process.Id) `
+        'Concurrent channels did not elect one profile owner'
+    foreach ($candidate in $contenders) {
+        if ($candidate.Process.Id -ne $ownerStatus.daemonPid) {
+            Assert-Astra ($candidate.Process.ExitCode -eq 0) "Channel $($candidate.Channel) failed to exit normally"
+        }
+    }
+} finally {
+    foreach ($candidate in $contenders) {
+        try {
+            if (!$candidate.Process.HasExited) {
+                $status = Get-AstraResult $candidate @{op='status'}
+                Assert-Astra ($status.daemonPid -eq $candidate.Process.Id -and
+                    $status.channel -eq $candidate.Channel -and
+                    [IO.Path]::TrimEndingDirectorySeparator($status.stateDir) -eq $dir -and
+                    !$status.windowVisible -and !$status.sessionId -and $status.state -eq 'stopped') `
+                    'Unexpected owner or session during the profile race'
+                $candidate.StateDir = $status.stateDir
+                Stop-AstraTestInstance $candidate
+            }
+        } finally {
+            $candidate.Process.Dispose()
+        }
+    }
+}
+
 # Neither the channel nor the directory claim should outlive the owner.
 $next = Start-AstraTestDaemon $copy $channel $dir
 try { Stop-AstraTestInstance $next } finally { $next.Process.Dispose() }
-'PASS foreground signal, silent repeats, 12 simultaneous launches from two paths, shared-directory exclusion and restart'
+'PASS foreground signal, silent repeats, 12 same-channel and 12 cross-channel launches from two paths, shared-directory exclusion and restart'
