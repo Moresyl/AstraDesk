@@ -147,3 +147,5 @@ MCP 通过独立的图片块提供图像，结构化结果只保留元数据。�
 同一进程使用一种协商方式。成功结果带 `resultType=complete`。发现、清单和资源读取按连接私有缓存，`ttlMs=300000`。不支持的版本返回 `-32022`。参考 [版本](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning)、[发现](https://modelcontextprotocol.io/specification/2026-07-28/server/discover)、[stdio](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio)和[缓存](https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching)。
 
 **读取与取消。** 工具结果查看 `isError`、`structuredContent` 及 `content`。非名单模式可读 `astradesk://guide/zh` 和 `astradesk://guide/en`，提示词含 `inspect_seat` 和写模式的 `test_app`。单行请求最多 8 MiB，工具调用串行执行，排队上限为 16 条和 16 MiB。`notifications/cancelled` 可移除排队请求并丢弃进行中请求的回复。已生效的动作和已经创建的进程仍然存在。
+
+**断开连接。** 批处理脚本可以先关闭标准输入，再读完排队的回复。检测到标准输入和输出管道都断开时，辅助进程会丢弃尚未开始的请求，并停止等待租约。如果新租约的回复写入失败，服务会尝试释放本次新分配的租约。已经交付的无状态租约和续租仍按原规则处理。断开 MCP 连接不会停止桌面。

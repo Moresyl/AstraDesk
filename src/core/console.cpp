@@ -86,12 +86,12 @@ HANDLE StdinHandle() {
 
 }  // namespace
 
-void Write(Stream s, std::string_view utf8) {
-    if (utf8.empty()) return;
+bool Write(Stream s, std::string_view utf8) {
+    if (utf8.empty()) return true;
     std::lock_guard<std::mutex> lock(g_mu);
     Sink& sink = s == Stream::Out ? g_out : g_err;
     HANDLE h = Resolve(s == Stream::Out ? STD_OUTPUT_HANDLE : STD_ERROR_HANDLE, sink);
-    if (!h) return;
+    if (!h) return false;
 
     if (sink.console) {
         std::wstring wide = Utf8ToWide(utf8);
@@ -99,7 +99,7 @@ void Write(Stream s, std::string_view utf8) {
         while (pos < wide.size()) {
             DWORD chunk = static_cast<DWORD>(std::min<size_t>(wide.size() - pos, 8192));
             DWORD written = 0;
-            if (!WriteConsoleW(h, wide.data() + pos, chunk, &written, nullptr) || written == 0) break;
+            if (!WriteConsoleW(h, wide.data() + pos, chunk, &written, nullptr) || written == 0) return false;
             pos += written;
         }
     } else {
@@ -107,10 +107,25 @@ void Write(Stream s, std::string_view utf8) {
         while (pos < utf8.size()) {
             DWORD chunk = static_cast<DWORD>(std::min<size_t>(utf8.size() - pos, 1u << 20));
             DWORD written = 0;
-            if (!WriteFile(h, utf8.data() + pos, chunk, &written, nullptr) || written == 0) break;
+            if (!WriteFile(h, utf8.data() + pos, chunk, &written, nullptr) || written == 0) return false;
             pos += written;
         }
     }
+    return true;
+}
+
+bool OutputPipeClosed() {
+    std::lock_guard<std::mutex> lock(g_mu);
+    HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (!h || h == INVALID_HANDLE_VALUE || GetFileType(h) != FILE_TYPE_PIPE) return false;
+    DWORD flags = 0;
+    // Null writes leave byte streams intact. Never send an empty message to
+    // a message-mode pipe, or probe consoles and redirected files.
+    if (!GetNamedPipeInfo(h, &flags, nullptr, nullptr, nullptr) || (flags & PIPE_TYPE_MESSAGE)) return false;
+    DWORD written = 0;
+    if (WriteFile(h, "", 0, &written, nullptr)) return false;
+    const DWORD error = GetLastError();
+    return error == ERROR_BROKEN_PIPE || error == ERROR_NO_DATA || error == ERROR_PIPE_NOT_CONNECTED;
 }
 
 void Out(std::string_view utf8) { Write(Stream::Out, utf8); }

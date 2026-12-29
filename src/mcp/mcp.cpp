@@ -445,10 +445,22 @@ public:
     void Finish() {
         if (!worker_.joinable()) return;
         {
-            std::lock_guard lock(mu_);
+            std::unique_lock lock(mu_);
             closing_ = true;
+            cv_.notify_one();
+            // A batch client can close stdin and keep reading its replies.
+            // If both ends went away, cancel queued work and stop polling
+            // for a lease. The two handles can close in either order.
+            while (!finished_) {
+                if (con::OutputPipeClosed()) {
+                    pending_.clear();
+                    queuedBytes_ = 0;
+                    cancelled_ = true;
+                    break;
+                }
+                cv_.wait_for(lock, std::chrono::milliseconds(100), [this] { return finished_; });
+            }
         }
-        cv_.notify_one();
         worker_.join();
     }
 
@@ -481,7 +493,11 @@ private:
             {
                 std::unique_lock lock(mu_);
                 cv_.wait(lock, [&] { return closing_ || !pending_.empty(); });
-                if (pending_.empty()) break;
+                if (pending_.empty()) {
+                    finished_ = true;
+                    cv_.notify_one();
+                    break;
+                }
                 task = std::move(pending_.front());
                 pending_.pop_front();
                 queuedBytes_ -= task.bytes;
@@ -508,11 +524,7 @@ private:
                 cancelled = cancelled_;
                 current_.clear();
             }
-            if (cancelled) {
-                UndoGrant(task, *response.find("result"));
-                continue;
-            }
-            con::Out(line);
+            if (cancelled || !con::Write(con::Stream::Out, line)) UndoGrant(task, *response.find("result"));
         }
     }
 
@@ -525,6 +537,7 @@ private:
     std::string current_;
     std::atomic<bool> cancelled_{false};
     bool closing_ = false;
+    bool finished_ = false;
     std::jthread worker_;
 };
 

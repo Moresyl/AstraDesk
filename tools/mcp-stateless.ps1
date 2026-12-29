@@ -97,6 +97,49 @@ try {
     }
     $afterCancel = Invoke-ModernTool $b status
     Assert-Astra ($probe.ElapsedMilliseconds -lt 3000 -and $afterCancel.structuredContent.lease.agent -eq $grant.agent) 'Cancellation was ignored or released a foreign lease'
+    # A vanished reader must not leave an orphan waiting for the full lease
+    # timeout. A batch caller can still read both replies after closing stdin.
+    foreach ($order in 'output-first','input-first','read-to-end') {
+        $waiter = Open-TestClient $instance
+        $clients += $waiter
+        $waitMs = if ($order -eq 'read-to-end') { 400 } else { 8000 }
+        Send-TestMessage $waiter @{jsonrpc='2.0';id=1;method='tools/call';params=@{_meta=$meta;name='astradesk_lease'
+            arguments=@{action='acquire';agent='offline-waiter';waitMs=$waitMs;startSeat=$false}}}
+        Send-TestMessage $waiter @{jsonrpc='2.0';id=2;method='tools/call';params=@{_meta=$meta;name='astradesk_status'}}
+        if ($order -eq 'output-first') { $waiter.StandardOutput.Close() }
+        $waiter.StandardInput.Close()
+        if ($order -eq 'input-first') {
+            Start-Sleep -Milliseconds 200
+            $waiter.StandardOutput.Close()
+        }
+        if ($order -eq 'read-to-end') {
+            $lines = $waiter.StandardOutput.ReadToEndAsync()
+            Assert-Astra ($lines.Wait(5000)) 'Batch did not finish after stdin EOF'
+            $replies = @($lines.Result.Trim() -split "\r?\n" | ConvertFrom-Json -Depth 48)
+            Assert-Astra ($replies.Count -eq 2 -and $replies[0].id -eq 1 -and
+                $replies[0].result.structuredContent.granted -eq $false -and $replies[1].id -eq 2 -and
+                $replies[1].result.structuredContent.daemonPid -eq $instance.Process.Id) 'Lost a queued reply at EOF'
+        }
+        Assert-Astra ($waiter.WaitForExit(3000) -and $waiter.ExitCode -eq 0) "Stuck MCP client ($order)"
+        $stillHere = (Invoke-ModernTool $b status).structuredContent
+        Assert-Astra ($stillHere.daemonPid -eq $instance.Process.Id -and $stillHere.lease.agent -eq $grant.agent -and
+            !$stillHere.sessionId) 'Disconnect affected the other client'
+    }
+    # Re-acquiring with a valid token is a renewal. Losing its response
+    # must leave the previously delivered lease usable by the owner.
+    $renewing = Open-TestClient $instance
+    $clients += $renewing
+    $null = Invoke-Modern $renewing 'server/discover'
+    $renewing.StandardOutput.Close()
+    Send-TestMessage $renewing @{jsonrpc='2.0';id=1;method='tools/call';params=@{_meta=$meta;name='astradesk_lease'
+        arguments=($identity + @{action='acquire';ttlSeconds=45;startSeat=$false})}}
+    $deadline = [DateTime]::UtcNow.AddSeconds(4)
+    do {
+        Start-Sleep -Milliseconds 30
+        $active = Get-AstraResult $instance @{op='lease.status'}
+    } while ($active.ttlSeconds -ne 45 -and [DateTime]::UtcNow -lt $deadline)
+    $renewing.StandardInput.Close()
+    Assert-Astra ($active.ttlSeconds -eq 45 -and $renewing.WaitForExit(3000) -and !$renewing.ExitCode) 'Missing test renewal'
     $a.StandardInput.Close()
     Assert-Astra ($a.WaitForExit(5000) -and $a.ExitCode -eq 0) 'Initial client did not exit'
     $renew = Invoke-ModernTool $b lease ($identity + @{action='renew';ttlSeconds=20})
@@ -116,6 +159,25 @@ try {
     $leak = Get-ChildItem $instance.StateDir -File | Select-String -SimpleMatch -Pattern $grant.token -List
     Assert-Astra (!$leak) 'Stateless lease token leaked to disk'
     $grant = $null
+    # Stateless grants outlive the stdio process. Lose the reply while stdin
+    # is still open to exercise write failure independently of EOF handling.
+    $lost = Open-TestClient $instance
+    $clients += $lost
+    $null = Invoke-Modern $lost 'server/discover'
+    $lost.StandardOutput.Close()
+    Send-TestMessage $lost @{jsonrpc='2.0';id=1;method='tools/call';params=@{_meta=$meta;name='astradesk_lease'
+        arguments=@{action='acquire';agent='lost-reply';startSeat=$false;ttlSeconds=10}}}
+    $log = Join-Path $instance.StateDir 'astradesk.log'
+    $deadline = [DateTime]::UtcNow.AddSeconds(4)
+    do {
+        Start-Sleep -Milliseconds 30
+        $granted = Select-String -LiteralPath $log -SimpleMatch 'lease: granted to lost-reply (' -Quiet
+    } while (!$granted -and [DateTime]::UtcNow -lt $deadline)
+    Assert-Astra $granted 'Missing lost-reply test grant'
+    Wait-TestRelease $instance
+    $lost.StandardInput.Close()
+    Assert-Astra ($lost.WaitForExit(3000) -and !$lost.ExitCode) 'Failed to unwind undelivered grant'
+    'PASS MCP disconnect order, queued batch replies and undelivered lease cleanup'
     $observe = 'astradesk_status,astradesk_elements,astradesk_pixels'
     $small = Open-TestClient $instance -Command @('mcp','--only',$observe)
     $clients += $small
