@@ -260,6 +260,8 @@ int Daemon::Run(HINSTANCE instance) {
         if (const auto config = mcp::ClientConfig(target, channel_, {}, false, readOnly,
                                                   readOnly ? "" : mcp::kDesktopTools))
             CopyTextOnUi(Utf8ToWide(*config), "toast.configCopied");
+        else
+            ui_->Toast(i18n::Tr("toast.configInvalid"));
     };
     cb.onOpenLog = [this] { RequestOpenLog(); };
     cb.onLanguage = [this](bool zh) { RequestSetLanguage(zh); };

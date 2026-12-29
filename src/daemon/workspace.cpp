@@ -245,14 +245,16 @@ void Ui::PaintMcp(const D2D1_RECT_F& area) {
     const float dh = MeasureHeight(desc, tfWrap_, w);
     DrawTextRect(desc, tfWrap_, RectF(left, y + 45, right, y + 45 + dh), p_.muted);
     const float ty = y + 58 + dh;
-    const float cell = std::min(78.0f, (h - ty - 12) / 4);
+    constexpr auto rows = (std::size(mcp::kClients) + 1) / 2;
+    const float cell = std::min(78.0f, (h - ty - 12) / static_cast<float>(rows));
+    const bool compact = cell < 56;
     const float col = (w - 12) / 2;
     for (size_t i = 0; i < std::size(mcp::kClients); ++i) {
         const auto& client = mcp::kClients[i];
         const auto id = static_cast<ButtonId>(B_ClientFirst + static_cast<int>(i));
         const float x = left + (i % 2 ? col + 12 : 0);
         const float topY = ty + static_cast<float>(i / 2) * cell;
-        const auto r = RectF(x + 0.5f, topY + 0.5f, x + col - 0.5f, topY + cell - 9.5f);
+        const auto r = RectF(x + 0.5f, topY + 0.5f, x + col - 0.5f, topY + cell - (compact ? 5.5f : 9.5f));
         const float cy = (r.top + r.bottom) / 2;
         const bool hot = hover_ == id;
         if (hot) FillRound(r, 10, pressed_ == id ? p_.selected : p_.panel);
@@ -261,9 +263,13 @@ void Ui::PaintMcp(const D2D1_RECT_F& area) {
         const auto tab = entry.find(L'\t');
         const auto label = std::string_view(client.id) == "generic" ? W("mcp.generic") : entry.substr(0, tab);
         const auto offset = narrow ? 12.0f : 18.0f;
-        DrawTextRect(label, tfButton_, RectF(x + offset, cy - 21, x + col - 36, cy + 2), p_.text);
-        DrawTextRect(entry.substr(tab + 1), tfSmall_, RectF(x + offset, cy + 1, x + col - 35, cy + 21), p_.muted);
-        if (!narrow)
+        if (compact) {
+            DrawTextRect(label, tfButton_, RectF(x + offset, r.top, x + col - 36, r.bottom), p_.text);
+        } else {
+            DrawTextRect(label, tfButton_, RectF(x + offset, cy - 21, x + col - 36, cy + 2), p_.text);
+            DrawTextRect(entry.substr(tab + 1), tfSmall_, RectF(x + offset, cy + 1, x + col - 35, cy + 21), p_.muted);
+        }
+        if (!compact && !narrow)
             DrawTextRect(W("mcp.copy"), tfSmall_, RectF(x + col - 90, cy - 12, x + col - 39, cy + 12),
                          hot ? p_.text : p_.muted, 1, end);
         Glyph(Icon::Copy, x + col - 23, cy, 16, hot ? p_.text : p_.muted);

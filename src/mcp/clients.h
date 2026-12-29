@@ -6,7 +6,7 @@ namespace astra::mcp {
 struct Client {
     const char* id;
     const wchar_t* label;
-    enum Format { Codex, Servers, Claude, VsCode, OpenCode } format;
+    enum Format { Codex, Servers, Claude, VsCode, OpenCode, Dsh } format;
 };
 
 inline constexpr Client kClients[] = {
@@ -17,6 +17,8 @@ inline constexpr Client kClients[] = {
     {"windsurf", L"Windsurf\tJSON", Client::Servers},
     {"vscode", L"VS Code\tJSON", Client::VsCode},
     {"opencode", L"OpenCode\tJSON", Client::OpenCode},
+    {"qwen", L"Qwen Code\tJSON", Client::Servers},
+    {"dsh", L"DeepSeek Harness\tYAML", Client::Dsh},
     {"generic", L"MCP · mcpServers\tJSON", Client::Servers},
 };
 

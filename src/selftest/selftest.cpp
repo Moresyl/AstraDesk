@@ -448,6 +448,8 @@ void TestBridge(TestCase& out) {
         s.Check(desktop && desktop->find(mcp::kDesktopTools) != std::string::npos && read && read->find("--read-only") != std::string::npos &&
                 read->find("--auto-daemon") == std::string::npos, std::string("MCP desktop and read-only snippets for ") + client.id);
     }
+    s.Check(!mcp::ClientConfig("dsh", "test", "${credential:EXAMPLE}", false, true),
+            "DSH config rejects runtime credential placeholders");
     using Format = mcp::FunctionFormat;
     const auto picture = Json{{"mime", "image/jpeg"}, {"data", "QkJC"}};
     const auto inspect = mcp::ImageResponse(MakeOk(Json{{"image", picture}, {"count", 5}}), true);

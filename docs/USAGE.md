@@ -28,7 +28,7 @@
 - 独立桌面默认转发 Windows 键，默认关闭剪贴板共享和声音播放。这组更改在下次连接时生效，当前桌面会继续运行。
 - 运行游戏或图形程序时，如果反复出现「正在恢复连接」，可在「设置 → 独立桌面」开启「优先使用兼容显示」。下次连接时生效，保留原分辨率和缩放。显卡持续满载时，也可以先降低游戏的帧率上限。
 
-设置中的「外观」提供跟随系统、浅色和深色。界面使用 Windows 的 Segoe UI 和 Microsoft YaHei UI 等系统字体。「MCP 接入」可复制 Codex、Claude Code 等 8 种配置，支持桌面操作和只读模式。
+设置中的「外观」提供跟随系统、浅色和深色。界面使用 Windows 的 Segoe UI 和 Microsoft YaHei UI 等系统字体。「MCP 接入」支持桌面操作和只读两种模式。0.5.2 新增 Qwen Code 和 DeepSeek Harness，共有 [10 种配置模板](MCP.md)。
 
 环境检查只列出桌面运行条件。AI 客户端均为可选项，无需安装 Cua Driver。需要查看可用工具时运行 `apps`，需要在席位内启动程序时使用 `launch` 或对应的 MCP 工具。
 
@@ -73,7 +73,7 @@ AstraDesk 不会自动解锁、修改锁屏策略或向 Windows 安全桌面注�
 | 入口 | 支持范围 |
 |---|---|
 | `mcp` | 本地 stdio，完整模式 50 个工具，只读模式 15 个，可用 `--only` 进一步筛选 |
-| `mcp-config` | `codex`、`claude`、`cursor`、`gemini`、`windsurf`、`opencode`、`vscode`、`generic` |
+| `mcp-config` | `codex`、`claude`、`cursor`、`gemini`、`windsurf`、`opencode`、`vscode`、`qwen`、[`dsh`](DSH.md)、`generic` |
 | `bridge` | OpenAI Responses、Chat Completions、Ollama、Claude、Gemini 及通用 JSONL 的本地工具消息适配。模型请求由调用方负责 |
 | `launch` | 预设 `codex`、`claude`、`cua`、`gemini`、`opencode`、`copilot`、`aider`、`qwen`、`goose`、`cursor-agent`、`crush`、`kimi` |
 | `app` | 其他工具可按程序路径启动。需要在本机自行安装相应程序并按需登录 |

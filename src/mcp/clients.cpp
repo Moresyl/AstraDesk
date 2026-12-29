@@ -41,6 +41,22 @@ std::optional<std::string> ClientConfig(std::string_view target, const std::stri
             item = Json{{"type", "local"}, {"command", std::move(command)}, {"enabled", true}};
             break;
         }
+        case Client::Dsh: {
+            // DSH treats interpolation expressions as credential references,
+            // even when they are quoted in YAML. Only emit literal arguments.
+            const auto literal = [](const std::string& s) { return s.find("${") == std::string::npos; };
+            if (!literal(exe)) return std::nullopt;
+            for (const auto& arg : argv.asArray())
+                if (!literal(arg.asString())) return std::nullopt;
+            // A self-contained cordis.patch.yml overlay. JSON flow syntax keeps
+            // Windows paths literal. Insert one row without replacing servers.
+            item["serverName"] = "astradesk";
+            item["transport"] = "stdio";
+            Json row{{"id", "mcp-server-astradesk"}, {"name", "@deepseek-ai/dsh-mcp-manager/server"},
+                     {"config", std::move(item)}};
+            Json patch{{"insert", Json::array({std::move(row)})}};
+            return Json::array({std::move(patch)}).dump(2);
+        }
         case Client::Claude: item["type"] = "stdio"; break;
         case Client::Servers: break;
     }

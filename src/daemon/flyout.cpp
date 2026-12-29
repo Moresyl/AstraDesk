@@ -198,21 +198,22 @@ struct Ui::Flyout : std::enable_shared_from_this<Ui::Flyout> {
                            RectF(21, 89, width - 20, 115), p.muted);
         panel.FillRect(RectF(20, 117, width - 20, 118), p.line);
         float y = 123;
+        const float rowHeight = (height - y - 12) / static_cast<float>(std::size(mcp::kClients));
         for (int i = 0; i < static_cast<int>(std::size(mcp::kClients)); ++i) {
             const int id = Client + i;
             const auto& client = mcp::kClients[i];
             const std::wstring entry = client.label;
             const auto tab = entry.find(L'\t');
             const auto name = std::string_view(client.id) == "generic" ? W("mcp.generic") : entry.substr(0, tab);
-            const auto row = RectF(10, y, width - 10, y + 36);
+            const auto row = RectF(10, y, width - 10, y + rowHeight);
             if (Hot(id)) panel.FillRound(row, 8, down == id ? p.selected : p.hover);
-            panel.DrawTextRect(name, panel.tfButton_, RectF(21, y, width - 120, y + 36), p.text);
+            panel.DrawTextRect(name, panel.tfButton_, RectF(21, y, width - 120, row.bottom), p.text);
             if (tab != std::wstring::npos)
-                panel.DrawTextRect(entry.substr(tab + 1), panel.tfSmall_, RectF(width - 120, y, width - 49, y + 36),
+                panel.DrawTextRect(entry.substr(tab + 1), panel.tfSmall_, RectF(width - 120, y, width - 49, row.bottom),
                                    p.muted, 1, trailing);
-            panel.Glyph(Icon::Copy, width - 29, y + 18.0f, 16, p.secondary);
+            panel.Glyph(Icon::Copy, width - 29, y + rowHeight / 2, 16, p.secondary);
             Add(id, row);
-            y += 36;
+            y = row.bottom;
         }
         Add(Dismiss, close);
     }

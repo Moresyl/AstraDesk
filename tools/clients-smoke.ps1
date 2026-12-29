@@ -287,7 +287,7 @@ try {
     $toml = Read-AstraConfig codex
     Assert-Astra ($toml.StartsWith('[mcp_servers.astradesk]') -and $toml.Contains($channel)) 'Invalid TOML section'
     $json = @{}
-    foreach ($id in 'claude','gemini','cursor','windsurf','opencode','vscode','generic') {
+    foreach ($id in 'claude','gemini','cursor','windsurf','opencode','vscode','qwen','dsh','generic') {
         $json[$id] = Read-AstraConfig $id
         $config = $json[$id] | ConvertFrom-Json
         if ($id -eq 'opencode') {
@@ -295,6 +295,14 @@ try {
             Assert-Astra ($spec.type -ceq 'local' -and $spec.enabled) 'OpenCode transport'
             $command = $spec.command[0]
             $argv = @($spec.command | Select-Object -Skip 1)
+        } elseif ($id -eq 'dsh') {
+            $row = $config.insert[0]
+            $spec = $row.config
+            Assert-Astra (@($config).Count -eq 1 -and $config.insert.Count -eq 1 -and
+                $row.id -ceq 'mcp-server-astradesk' -and $row.name -ceq '@deepseek-ai/dsh-mcp-manager/server' -and
+                $spec.serverName -ceq 'astradesk' -and $spec.transport -ceq 'stdio') 'Invalid DSH server row'
+            $command = $spec.command
+            $argv = $spec.args
         } else {
             $spec = if ($id -eq 'vscode') { $config.servers.astradesk } else { $config.mcpServers.astradesk }
             $command = $spec.command
@@ -313,7 +321,11 @@ try {
     $limited = $mini.mcpServers.astradesk.args
     Assert-Astra ($limited -contains '--only' -and $limited -contains $only -and $limited -contains '--read-only' -and
         $limited -notcontains '--auto-daemon') 'Scoped config was not restricted'
-    'PASS 8 configuration templates, isolated channel, Unicode paths, credential exclusion and tool subsets'
+    $dsh = Invoke-IsolatedClient $exePath ($prefix + @('dsh','--only','astradesk_status','--read-only')) | ConvertFrom-Json
+    $dshArgs = $dsh.insert[0].config.args
+    Assert-Astra ($dshArgs[6] -ceq 'dsh' -and $dshArgs[7] -ceq '--only' -and $dshArgs[8] -ceq 'astradesk_status' -and
+        $dshArgs[-1] -eq '--read-only' -and $dshArgs -notcontains '--auto-daemon') 'DSH status-only scope changed'
+    'PASS 10 configuration templates, isolated channel, Unicode paths, credential exclusion and tool subsets'
     if (!$NativeClients) { return }
 
     $codex = Get-Command codex.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1

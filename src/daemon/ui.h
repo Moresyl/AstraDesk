@@ -3,6 +3,7 @@
 #include "core/common.h"
 #include "core/json.h"
 #include "core/settings.h"
+#include "mcp/clients.h"
 #include "update/update.h"
 
 #include <d2d1.h>
@@ -147,7 +148,7 @@ private:
         B_DesktopTools,
         B_ReadOnly,
         B_ClientFirst,
-        B_ClientLast = B_ClientFirst + 7,
+        B_ClientLast = B_ClientFirst + static_cast<int>(std::size(mcp::kClients)) - 1,
         B_Minimize,
         B_Maximize,
         B_CloseWindow,

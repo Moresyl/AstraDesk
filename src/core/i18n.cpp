@@ -223,6 +223,7 @@ constexpr Entry kTable[] = {
 
     // ------------------------------------------------------------ toasts
     {"toast.configCopied", "已复制 MCP 配置", "MCP config copied"},
+    {"toast.configInvalid", "无法生成配置，请检查路径和通道名", "Check the path and channel name"},
     {"toast.copyFailed", "剪贴板不可用", "Clipboard unavailable"},
     {"toast.copied", "已复制", "Copied"},
     {"toast.controlOn", "已接管键鼠", "You have control"},

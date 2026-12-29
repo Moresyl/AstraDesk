@@ -14,6 +14,8 @@ AstraDesk 提供本机 stdio MCP 服务。客户端每次拉起 `AstraDesk.exe m
 .\AstraDesk.exe mcp-config codex --read-only | Out-Host
 .\AstraDesk.exe mcp-config claude --only astradesk_status,astradesk_elements,astradesk_pixels | Out-Host
 .\AstraDesk.exe mcp-config cursor --only astradesk_status,astradesk_lease,astradesk_windows,astradesk_focus | Out-Host
+.\AstraDesk.exe mcp-config qwen --only astradesk_status --read-only | Out-Host
+.\AstraDesk.exe mcp-config dsh --only astradesk_status --read-only | Out-Host
 .\AstraDesk.exe --channel qa --state-dir 'D:\AstraDesk QA' mcp-config vscode --read-only | Out-Host
 ```
 
@@ -24,6 +26,10 @@ AstraDesk 提供本机 stdio MCP 服务。客户端每次拉起 `AstraDesk.exe m
 | `cursor`、`gemini`、`windsurf`、`generic` | `mcpServers.astradesk`，包含 `command` 和 `args` |
 | `vscode` | `servers.astradesk`，指定 `stdio` |
 | `opencode` | `mcp.astradesk`，`type=local`，命令和参数放在同一数组 |
+| `qwen` | Qwen Code 的 `mcpServers.astradesk`。合并到 `~/.qwen/settings.json` 后，在可信工作区运行 `qwen mcp list` |
+| `dsh` | DeepSeek Harness 的独立 YAML 补丁，用 JSON 流式语法保留 Windows 路径。使用 [DSH 接入指南](DSH.md) 中的 `--patch` 方式添加一项服务 |
+
+`qwen` 和 `dsh` 从 0.5.2 起提供。0.5.1 可用 `--agent qwen mcp-config generic --only astradesk_status --read-only` 生成 Qwen Code 片段。DSH 的旧版转换示例见[指南](DSH.md#astradesk-051)。
 
 合并到相应客户端的配置后重新加载，先测试 `astradesk_status`。`daemonRunning=false` 说明服务尚未连接到 AstraDesk 守护进程。启动相同路径、通道、状态目录的查看器。更换安装位置后重新生成配置。客户端版本、实际联通检查见[验证记录](VERIFICATION.md)。
 

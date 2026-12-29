@@ -759,7 +759,7 @@ void PrintHelp() {
         con::OutLine("指南：   guide [--read-only] [--lang zh|en] [--json]");
         con::OutLine("其它：   mcp（stdio MCP 服务器） | bench [--iterations N] [--frames N] [--payload-kib K] [--readback N] | selftest | version | help");
         con::OutLine("API:     bridge responses|chat|ollama|claude|gemini|jsonl [--list] [--only NAME,NAME] [--allow-write]");
-        con::OutLine("MCP:     mcp-config codex|claude|cursor|gemini|windsurf|vscode|opencode|generic [--read-only] [--only NAME,NAME]");
+        con::OutLine("MCP:     mcp-config codex|claude|cursor|gemini|windsurf|vscode|opencode|qwen|dsh|generic [--read-only] [--only NAME,NAME]");
     } else {
         con::OutLine("AstraDesk " + std::string(kVersionA) + " — a dedicated desktop for AI");
         con::OutLine("Usage: AstraDesk [global options] [command] [arguments]");
@@ -793,7 +793,7 @@ void PrintHelp() {
         con::OutLine("Guide:   guide [--read-only] [--lang zh|en] [--json]");
         con::OutLine("Other:   mcp (stdio MCP server) | bench [--iterations N] [--frames N] [--payload-kib K] [--readback N] | selftest | version | help");
         con::OutLine("API:     bridge responses|chat|ollama|claude|gemini|jsonl [--list] [--only NAME,NAME] [--allow-write]");
-        con::OutLine("MCP:     mcp-config codex|claude|cursor|gemini|windsurf|vscode|opencode|generic [--read-only] [--only NAME,NAME]");
+        con::OutLine("MCP:     mcp-config codex|claude|cursor|gemini|windsurf|vscode|opencode|qwen|dsh|generic [--read-only] [--only NAME,NAME]");
     }
 }
 

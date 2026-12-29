@@ -10,7 +10,7 @@
 
 [**Download for Windows x64**](https://github.com/Moresyl/AstraDesk/releases/latest) · [MCP guide in Chinese](docs/MCP.md) · [MIT license](LICENSE)
 
-<img src="docs/images/home.png" width="900" alt="AstraDesk home screen with desktop controls and quick start guide">
+<img src="docs/images/home-en.png" width="900" alt="AstraDesk home screen with desktop controls and quick start guide">
 
 </div>
 
@@ -18,17 +18,17 @@ AstraDesk runs a local MCP server. Codex, Claude Code and other MCP clients can 
 
 ## Try it
 
-1. Install the EXE or MSI from [Releases](https://github.com/Moresyl/AstraDesk/releases/latest). Open **Environment check**, then select **Start desktop**.
+1. Install the EXE or MSI from [Releases](https://github.com/Moresyl/AstraDesk/releases/latest). Check **Diagnostics**, then select **Desktop → Start desktop**.
 2. In **MCP connections**, select **Read only** and click your client to copy its configuration. Merge it into your existing MCP settings and reload the client.
 3. Ask your agent to check the connection.
 
 > Call only `astradesk_status`. Tell me whether `desktopAvailable` is true. Do not take screenshots or interact with apps.
 
-To check a button or menu without sharing screenshots, use the [read-only inspection skill](skills/astradesk-inspect/SKILL.md) with its three-tool configuration.
+To check a button or menu without sharing screenshots, use the [read-only inspection skill](skills/astradesk-inspect/SKILL.md). For DeepSeek Harness, see the [status-only example](docs/DSH.md).
 
 <div align="center">
-<img src="docs/images/mcp-dark.png" width="41%" alt="MCP clients and permissions">
-<img src="docs/images/settings.png" width="41%" alt="Desktop preferences and automatic updates">
+<img src="docs/images/mcp-read-en.png" width="41%" alt="MCP clients with read-only permissions selected">
+<img src="docs/images/settings-en.png" width="41%" alt="Desktop preferences and automatic updates">
 </div>
 
 Switch to **Desktop control** and copy the new configuration when you want a trusted client to interact with apps. Click **View only** to take control yourself, then **In control** to release the mouse and keyboard.
