@@ -49,6 +49,7 @@ ready / detached → stopping → stopped
 - 心跳连续丢失 15 秒后，只有确认原宿主进程已退出、查看器仍登录且 WTS 仍指向原子会话，才尝试在原桌面重新启动宿主。桌面程序可以继续运行。宿主进程内的作业状态和缓冲区可能丢失。
 - `display.set` 仅请求实时更新并在席位内复测。失败返回 `display_not_applied` 和测量信息，不会拆除查看器。临时调整用 `persist=false`，还原用 `reset=true`。不支持实时修改时可在下次启动前指定尺寸。
 - 已就绪时 `signin` 和 `reconnect` 均保留连接。要求全新启动时如有活动席位，返回 `seat_active`。停止时若无法确认归属或注销结果，保留查看器和跟踪信息，取消退出。
+- `status` 仅在 `stopping` 期间附带 `stop.elapsedMs` 和 `stop.logoffAccepted`。后者表示 Windows 已接受注销请求，完成以 `state=stopped` 为准。等待启动的客户端收到 `start_cancelled` 后应停止重试，等用户再次启动桌面。
 
 ## 主机锁屏和子桌面
 

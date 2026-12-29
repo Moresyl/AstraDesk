@@ -245,12 +245,53 @@ std::vector<std::string> ViewerReplay::Run() {
           "a refused logoff retains the tracked seat");
     std::promise<std::string> complete;
     stopping(complete);
+    d.stopStartedMs_ -= 16200;
+    d.logoffAccepted_ = true;
+    const auto stoppingStatus = d.StatusJson();
+    const auto* progress = stoppingStatus.find("stop");
+    check(progress && progress->boolVal("logoffAccepted") && progress->intVal("elapsedMs") >= 16200 &&
+              !stoppingStatus.boolVal("desktopAvailable"), "clients can distinguish an accepted logoff from a stalled UI");
     complete.set_value("");
     d.OnTick();
     d.PollStopOnUi();
     check(d.StateSnapshot() == "stopped" && !d.stopInProgress_ && !d.stopRequested_ &&
-              !d.stopResult_.valid() && !d.sessionId_ && !d.hostPid_ && !d.liveDisplayValid_ && !d.control_,
+              !d.stopResult_.valid() && !d.sessionId_ && !d.hostPid_ && !d.liveDisplayValid_ && !d.control_ &&
+              !d.StatusJson().contains("stop"),
           "timer finalizes a stop once even if the worker notification arrives late");
+
+    // Exercise the real worker twice without a target session or HWND. A new
+    // attempt must reset the old flags and cannot depend on PostMessage.
+    daemon::Daemon empty({});
+    empty.uiThreadId_ = std::this_thread::get_id();
+    for (int round = 0; round < 2; ++round) {
+        empty.logoffAccepted_ = true;
+        empty.state_ = "starting";
+        empty.RequestStop();
+        const auto gen = empty.startGen_.load();
+        for (int i = 0; i < 12; ++i) empty.RequestStop();
+        if (empty.stopInProgress_) empty.RequestStart();
+        const auto pending = empty.StatusJson();
+        const auto* stop = pending.find("stop");
+        check(stop && !stop->boolVal("logoffAccepted", true) && empty.startGen_ == gen &&
+                  empty.stopInProgress_ && !empty.startActive_, "one stop owns the worker across repeated clicks");
+        if (!empty.stopResult_.valid() ||
+            empty.stopResult_.wait_for(std::chrono::seconds(5)) != std::future_status::ready) {
+            check(false, "stop worker must publish a result without a window");
+            break;
+        }
+        empty.PollStopOnUi();
+        check(!empty.stopInProgress_ && !empty.stopRequested_ && empty.StateSnapshot() == "stopped" &&
+                  !empty.stopResult_.valid(), "the next stop can start after the prior worker completed");
+    }
+    // Model an RPC that joined an existing start as the UI began cancelling.
+    empty.state_ = "starting";
+    empty.stopRequested_ = true;
+    auto cancelled = empty.HandleRequest(Json{{"op", "seat.start"}, {"timeoutMs", 1000}}, {});
+    check(cancelled.str("errorCode") == "start_cancelled", "interrupted starts do not consume the RPC timeout");
+    empty.shuttingDown_ = true;
+    int polls = 0;
+    check(!empty.WaitForState([&] { ++polls; return false; }, 1000) && !polls,
+          "RPC workers stop waiting for UI completion at shutdown");
     return failures;
 }
 

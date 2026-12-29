@@ -265,6 +265,8 @@ constexpr Entry kTable[] = {
     {"err.stopUnverified", "无法验证桌面归属，未注销。", "Could not verify desktop ownership. Sign-out skipped."},
     {"err.stopPending", "桌面仍在运行，请检查是否有应用阻止注销。", "The desktop is still running. Check for apps blocking sign-out."},
     {"err.stopFailed", "停止失败，请重试。", "Could not stop the desktop. Try again."},
+    {"err.startCancelled", "桌面启动已取消。", "Desktop startup was cancelled."},
+    {"err.exiting", "AstraDesk 正在退出。", "AstraDesk is exiting."},
     {"err.workerUnavailable", "无法启动后台任务，请重试。", "Could not start a background task. Try again."},
     {"err.seatHostLaunch", "无法在子会话中启动席位宿主。", "Could not start the seat host in the child session."},
     {"err.seatHostLaunchDetail", "无法在子会话中启动席位宿主：{0}", "Could not start the seat host in the child session: {0}"},

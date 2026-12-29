@@ -466,15 +466,18 @@ void Daemon::SleepInterruptible(int ms) const {
 }
 
 bool Daemon::WaitForState(const std::function<bool()>& pred, int timeoutMs) const {
-    // The predicate takes mu_ itself, so it is evaluated outside the lock and the
-    // condition variable only paces the polling.
+    // Both predicates read atomic worker flags. The UI can no longer consume
+    // completions after its message loop exits, and teardown joins RPC workers.
     const uint64_t end = NowMs() + static_cast<uint64_t>(std::max(0, timeoutMs));
-    for (;;) {
+    std::unique_lock lock(mu_);
+    while (!shuttingDown_) {
         if (pred()) return true;
-        if (NowMs() >= end) return false;
-        std::unique_lock lock(mu_);
-        stateCv_.wait_for(lock, std::chrono::milliseconds(100));
+        const auto now = NowMs();
+        if (now >= end) break;
+        stateCv_.wait_for(lock, std::chrono::milliseconds(std::min<uint64_t>(100, end - now)),
+                          [&] { return shuttingDown_ || pred(); });
     }
+    return false;
 }
 
 void Daemon::NotifyStateChange() { stateCv_.notify_all(); }
@@ -1350,7 +1353,10 @@ void Daemon::StopSeatOnUi(bool kill) {
     bool expected = false;
     if (!stopInProgress_.compare_exchange_strong(expected, true)) return;
     stopRequested_.store(true);
-    stopStartedMs_ = NowMs();
+    {
+        std::lock_guard lock(mu_);
+        stopStartedMs_ = NowMs();
+    }
     logoffAccepted_ = false;
     ++viewerGeneration_;
     ++startGen_;
@@ -1803,6 +1809,8 @@ Json Daemon::StatusJson() const {
     std::string state, message;
     DWORD sid = 0, hostPid = 0;
     bool control = false;
+    uint64_t stopElapsed = 0;
+    bool accepted = false;
     DisplaySpec cur, startup;
     bool liveValid = false;
     SeatAccess access;
@@ -1811,6 +1819,10 @@ Json Daemon::StatusJson() const {
         std::lock_guard lock(mu_);
         access = seatAccess_;
         state = state_;
+        if (state == "stopping") {
+            stopElapsed = NowMs() - stopStartedMs_;
+            accepted = logoffAccepted_.load();
+        }
         message = message_;
         sid = sessionId_;
         hostPid = hostPid_;
@@ -1825,6 +1837,9 @@ Json Daemon::StatusJson() const {
     j["state"] = state;
     j["stateLabel"] = StateLabel(state);
     j["message"] = message;
+    if (state == "stopping") {
+        j["stop"] = Json{{"elapsedMs", static_cast<int64_t>(stopElapsed)}, {"logoffAccepted", accepted}};
+    }
     j["channel"] = channel_;
     j["daemonRunning"] = true;
     j["daemonPid"] = static_cast<int64_t>(GetCurrentProcessId());
@@ -2424,6 +2439,8 @@ Json Daemon::HandleRequest(const Json& req, PipePeer caller) {
         for (;;) {
             std::string msg;
             const std::string s = StateSnapshot(&msg);
+            if (shuttingDown_ || stopRequested_ || s == "stopping")
+                return MakeError(i18n::Tr("err.startCancelled"), "start_cancelled", StatusJson());
             if (s == "ready") return MakeOk(StatusJson());
             if (s == "error" || s == "stopped" || s == "logon-error") {
                 const std::string text = msg.empty() ? i18n::Fmt("err.seatFailed", StateLabel(s)) : msg;
@@ -2443,8 +2460,10 @@ Json Daemon::HandleRequest(const Json& req, PipePeer caller) {
             if (!OnUi([this, kill] { StopSeatOnUi(kill); return true; }, 10000))
                 return MakeError(i18n::Fmt("err.timeout", i18n::Tr("misc.seat")), "timeout", StatusJson());
             const int timeoutMs = TimeoutsFor(req).workMs;
-            if (!WaitForState([this] { return !stopInProgress_.load(); }, timeoutMs))
+            if (!WaitForState([this] { return !stopInProgress_.load(); }, timeoutMs)) {
+                if (shuttingDown_) return MakeError(i18n::Tr("err.exiting"), "shutting_down");
                 return MakeError(i18n::Fmt("err.timeout", i18n::Tr("misc.seat")), "timeout", StatusJson());
+            }
             std::string error;
             if (StateSnapshot(&error) != "stopped") return MakeError(error, "stop_failed", StatusJson());
         }
