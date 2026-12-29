@@ -7,6 +7,31 @@
 
 namespace astra::daemon {
 
+enum class StopOutcome { Stopped, Unverified, Refused, StillRunning, Shutdown };
+
+// Issue at most one request, after authenticating the tracked host. Once
+// accepted, the host normally exits *before* Windows removes the session.
+// Keep observing the original ID even when the RDP control and pipe are gone.
+template <class Gone, class Verify, class Request, class Now, class Wait>
+StopOutcome StopTrackedSession(Gone gone, Verify verify, Request request, Now now, Wait wait) {
+    if (gone()) return StopOutcome::Stopped;
+    if (!verify()) return gone() ? StopOutcome::Stopped : StopOutcome::Unverified;
+    if (!request()) return gone() ? StopOutcome::Stopped : StopOutcome::Refused;
+    const auto start = now();
+    auto checkOwner = start + 60000;
+    while (!gone()) {
+        const auto t = now();
+        if (t >= checkOwner) {
+            // A still-responsive original host can be handed back to the user.
+            // Without proof, never reconnect, relaunch a host, or log off again.
+            if (verify()) return gone() ? StopOutcome::Stopped : StopOutcome::StillRunning;
+            checkOwner = t + 10000;
+        }
+        if (!wait(t - start < 60000 ? 150 : 1000)) return StopOutcome::Shutdown;
+    }
+    return StopOutcome::Stopped;
+}
+
 // UI-thread policy for reconnecting the viewer to a *verified, live* seat.
 // Native RDP keeps ownership of a connected or connecting control. A failed
 // COM state read (-1) must never be interpreted as permission to reconnect.
@@ -17,10 +42,15 @@ public:
         delay_ = kMinDelay;
         deadline_ = 0;
     }
-    void Detached(uint64_t now) {
+    void Detached(uint64_t now, bool displayDriverFailure = false) {
+        // A failed driver has already closed the connection. Let the next
+        // authenticated heartbeat recover it, outside the ActiveX callback.
+        // Keep the normal delay on repeated failures, even across brief logins.
+        const bool fast = displayDriverFailure && !deadline_ && now >= nextFastRetry_;
+        if (fast) nextFastRetry_ = now + kMaxDelay;
         if (deadline_) delay_ = std::min(delay_ * 2, kMaxDelay);
         deadline_ = 0;
-        due_ = now + delay_;
+        due_ = fast ? now : now + delay_;
     }
     bool CanTry(uint64_t now, bool verified, bool stopping, int connection, bool manual = false) const {
         return verified && !stopping && connection == 0 && !deadline_ && (manual || now >= due_);
@@ -32,6 +62,7 @@ public:
 private:
     static constexpr uint64_t kMinDelay = 1000, kMaxDelay = 15000;
     uint64_t due_ = 0;
+    uint64_t nextFastRetry_ = 0;
     uint64_t delay_ = kMinDelay;
     uint64_t deadline_ = 0;
 };

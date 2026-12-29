@@ -14,7 +14,7 @@ param(
 . "$PSScriptRoot\mcp-common.ps1"
 
 $dir = [IO.Directory]::CreateDirectory($Root).FullName
-$snapshot = "$dir\AstraDesk.exe"
+$snapshot = "$dir\AstraDesk-Stress.exe"
 Assert-Astra (!(Test-Path -LiteralPath $snapshot)) 'Choose an unused stress output directory'
 $src = (Resolve-Path -LiteralPath $Exe).Path
 Copy-Item -LiteralPath $src -Destination $snapshot

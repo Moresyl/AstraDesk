@@ -49,7 +49,7 @@ RequestTimeouts TimeoutsFor(const Json& req) {
     // Start and stop run on the daemon and may queue up to 10 s for the UI.
     if (op == "seat.start" || op == "seat.stop" || op == "seat.kill") {
         const bool start = op == "seat.start";
-        const int work = bounded("timeoutMs", start ? 120000 : 30000, 1000, start ? 600000 : 120000);
+        const int work = bounded("timeoutMs", start ? 120000 : 75000, 1000, start ? 600000 : 120000);
         return {work, 0, work + 15000};
     }
     int work = 0;
@@ -162,7 +162,9 @@ struct OverlappedIo {
             DWORD wait = WaitForSingleObject(event, timeoutMs < 0 ? INFINITE : static_cast<DWORD>(timeoutMs));
             if (wait != WAIT_OBJECT_0) {
                 CancelIoEx(pipe, &ov);
-                GetOverlappedResult(pipe, &ov, &got, TRUE);
+                // Completion can win the race with cancellation. Never report a
+                // completed write as unsent (callers may otherwise retry it).
+                if (GetOverlappedResult(pipe, &ov, &got, TRUE)) return got;
                 if (timedOut) *timedOut = true;
                 return 0;
             }
@@ -179,11 +181,16 @@ bool PipePeer::SameExecutable() const {
     if (!pid) return false;
     UniqueHandle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
     DWORD actualSession = 0;
-    std::wstring image(32768, L'\0');
-    DWORD length = static_cast<DWORD>(image.size());
-    return process && ProcessIdToSessionId(pid, &actualSession) && actualSession == sessionId &&
-           QueryFullProcessImageNameW(process.get(), 0, image.data(), &length) &&
-           CompareStringOrdinal(image.c_str(), -1, Paths::ExePath().c_str(), -1, TRUE) == CSTR_EQUAL;
+    if (!process || !ProcessIdToSessionId(pid, &actualSession) || actualSession != sessionId) return false;
+    wchar_t image[MAX_PATH];
+    DWORD length = MAX_PATH;
+    if (QueryFullProcessImageNameW(process.get(), 0, image, &length))
+        return CompareStringOrdinal(image, -1, Paths::ExePath().c_str(), -1, TRUE) == CSTR_EQUAL;
+    if (GetLastError() != ERROR_INSUFFICIENT_BUFFER) return false;
+    length = 32768;
+    auto longName = std::make_unique_for_overwrite<wchar_t[]>(length);
+    return QueryFullProcessImageNameW(process.get(), 0, longName.get(), &length) &&
+           CompareStringOrdinal(longName.get(), -1, Paths::ExePath().c_str(), -1, TRUE) == CSTR_EQUAL;
 }
 
 // ---------------------------------------------------------------- server
@@ -198,6 +205,7 @@ struct PipeServer::Impl {
     Handler handler;
     std::atomic<bool> running{false};
     HANDLE stopEvent = nullptr;
+    UniqueHandle connectEvent;
     HANDLE listenPipe = INVALID_HANDLE_VALUE;
     std::thread acceptThread;
     std::mutex mu;
@@ -225,6 +233,8 @@ struct PipeServer::Impl {
     void WorkLoop(Worker& worker) {
         const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         ScopeExit uninit([&] { if (SUCCEEDED(com)) CoUninitialize(); });
+        OverlappedIo io;
+        auto chunk = std::make_unique_for_overwrite<char[]>(kPipeBuffer);
         std::unique_lock lock(mu);
         while (true) {
             workReady.wait_for(lock, std::chrono::seconds(10), [this] { return !running || !queued.empty(); });
@@ -232,7 +242,7 @@ struct PipeServer::Impl {
             const HANDLE client = queued.front();
             queued.pop_front();
             lock.unlock();
-            if (running) ServeClient(client);
+            if (running && io.event) ServeClient(client, io, chunk.get());
             lock.lock();
             livePipes.erase(std::remove(livePipes.begin(), livePipes.end(), client), livePipes.end());
             CloseHandle(client);
@@ -284,7 +294,8 @@ struct PipeServer::Impl {
                 }
             }
             OVERLAPPED ov{};
-            HANDLE ev = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+            HANDLE ev = connectEvent.get();
+            ResetEvent(ev);
             ov.hEvent = ev;
             BOOL ok = ConnectNamedPipe(pending, &ov);
             DWORD err = ok ? 0 : GetLastError();
@@ -304,7 +315,6 @@ struct PipeServer::Impl {
                     connected = false;
                 }
             }
-            CloseHandle(ev);
             // Creating an instance makes it immediately connectable, even
             // before ConnectNamedPipe. A client may already have disconnected.
             // Never close or hand off the last handle until its successor exists.
@@ -323,13 +333,11 @@ struct PipeServer::Impl {
         if (pending != INVALID_HANDLE_VALUE && pending != nullptr) CloseHandle(pending);
     }
 
-    void ServeClient(HANDLE pipe) {
+    void ServeClient(HANDLE pipe, OverlappedIo& io, char* chunk) {
         PipePeer peer;
         if (!GetNamedPipeClientProcessId(pipe, &peer.pid) || !peer.pid ||
             !GetNamedPipeClientSessionId(pipe, &peer.sessionId)) return;
         std::string buffer;
-        auto chunk = std::make_unique_for_overwrite<char[]>(kPipeBuffer);
-        OverlappedIo io;
         size_t scanned = 0;
         while (running.load()) {
             // Each byte is scanned once, even for multi-megabyte messages.
@@ -369,15 +377,9 @@ struct PipeServer::Impl {
                 WriteError(pipe, io, MakeError("request line is too large", "bad_request"));
                 return;
             }
-            DWORD got = io.Run(pipe, false, chunk.get(), kPipeBuffer, 1500);
-            if (got == 0) {
-                DWORD err = GetLastError();
-                if (err == ERROR_BROKEN_PIPE || err == ERROR_PIPE_NOT_CONNECTED) return;
-                if (!running.load()) return;
-                if (err == ERROR_OPERATION_ABORTED) return;
-                continue;
-            }
-            buffer.append(chunk.get(), got);
+            DWORD got = io.Run(pipe, false, chunk, kPipeBuffer, 1500);
+            if (!got) return;
+            buffer.append(chunk, got);
         }
     }
 
@@ -469,6 +471,11 @@ bool PipeServer::Start(const std::wstring& pipeName, Handler handler, std::strin
     impl->handler = std::move(handler);
     if (!impl->security.Build()) {
         if (error) *error = "could not build the pipe security descriptor: " + WinErrorUtf8(GetLastError());
+        return false;
+    }
+    impl->connectEvent.Reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+    if (!impl->connectEvent) {
+        if (error) *error = "CreateEvent failed: " + WinErrorUtf8(GetLastError());
         return false;
     }
     impl->stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -572,16 +579,18 @@ Json PipeClient::Call(const std::wstring& pipeName, const Json& request, int tim
     uint64_t start = NowMs();
     uint64_t deadline = start + static_cast<uint64_t>(timeoutMs);
 
-    Json req = request;
-    bool hasId = req.contains("id");
-    Json id;
-    if (!hasId) {
-        id = RandomHex(8);
-        req["id"] = id;
+    const auto* providedId = request.find("id");
+    Json generatedId;
+    std::string line;
+    if (providedId) {
+        line = request.dump();
     } else {
-        id = *req.find("id");
+        Json req = request;
+        generatedId = RandomHex(8);
+        req["id"] = generatedId;
+        line = req.dump();
     }
-    std::string line = req.dump();
+    const Json& id = providedId ? *providedId : generatedId;
     if (line.size() > kMaxLine)
         return ClientFail("request is too large", "bad_request", Json{{"started", false}});
     line.push_back('\n');
@@ -608,6 +617,8 @@ Json PipeClient::Call(const std::wstring& pipeName, const Json& request, int tim
         if (actual) *actual = peer;
     }
     OverlappedIo io;
+    if (!io.event)
+        return ClientFail("could not create the pipe event", "io_error", Json{{"started", false}});
     bool started = false;
     {
         bool timedOut = false;
@@ -634,13 +645,17 @@ Json PipeClient::Call(const std::wstring& pipeName, const Json& request, int tim
         }
     }
 
-    std::string buffer;
-    auto chunk = std::make_unique_for_overwrite<char[]>(kPipeBuffer);
-    size_t scanned = 0;
+    // Read directly into the parse buffer. Common replies fit on the stack.
+    // For a large pending write use the available byte count only as a bounded
+    // sizing hint. Fragmented messages must work even when the hint is zero.
+    char first[4096];
+    std::unique_ptr<char[]> large;
+    char* data = first;
+    size_t capacity = sizeof(first), used = 0, scanned = 0;
     for (;;) {
-        const size_t nl = buffer.find('\n', scanned);
+        const size_t nl = std::string_view(data, used).find('\n', scanned);
         if (nl != std::string::npos && nl <= kMaxLine) {
-            std::string_view text(buffer.data(), nl);
+            std::string_view text(data, nl);
             if (!text.empty() && text.back() == '\r') text.remove_suffix(1);
             std::string parseError;
             auto response = Json::parse(text, &parseError);
@@ -659,9 +674,18 @@ Json PipeClient::Call(const std::wstring& pipeName, const Json& request, int tim
             }
             return std::move(*response);
         }
-        scanned = buffer.size();
-        if (buffer.size() > kMaxLine) {
+        scanned = used;
+        if (used > kMaxLine) {
             return ClientFail("response is too large", "bad_response", Json{{"started", true}});
+        }
+        if (used == capacity) {
+            DWORD available = 0;
+            if (!PeekNamedPipe(pipe, nullptr, 0, nullptr, &available, nullptr)) available = 0;
+            capacity = std::min(kMaxLine + 1, std::max(capacity * 2, used + available));
+            auto next = std::make_unique_for_overwrite<char[]>(capacity);
+            memcpy(next.get(), data, used);
+            large = std::move(next);
+            data = large.get();
         }
         int64_t left = static_cast<int64_t>(deadline) - static_cast<int64_t>(NowMs());
         if (left <= 0) {
@@ -672,7 +696,7 @@ Json PipeClient::Call(const std::wstring& pipeName, const Json& request, int tim
                               std::move(extra));
         }
         bool timedOut = false;
-        DWORD got = io.Run(pipe, false, chunk.get(), kPipeBuffer, static_cast<int>(left),
+        DWORD got = io.Run(pipe, false, data + used, static_cast<DWORD>(capacity - used), static_cast<int>(left),
                            &timedOut);
         if (got == 0) {
             if (timedOut) {
@@ -685,7 +709,7 @@ Json PipeClient::Call(const std::wstring& pipeName, const Json& request, int tim
             return ClientFail("AstraDesk closed the connection without answering", "pipe_closed",
                               Json{{"started", true}});
         }
-        buffer.append(chunk.get(), got);
+        used += got;
     }
 }
 

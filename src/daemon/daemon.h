@@ -9,6 +9,7 @@
 #include "daemon/continuity.h"
 
 #include <deque>
+#include <future>
 #include "rdp/viewer.h"
 
 #include <type_traits>
@@ -123,11 +124,13 @@ private:
     uint64_t applyAt_ = 0;
     std::atomic<bool> applying_{false};
     std::atomic<int> requests_{0};
-    void OnDetached();
+    void OnDetached(bool displayDriverFailure = false);
     bool Reattach(bool prompt);
     void DrainUiTask();
     bool BeginStartOnUi(const DisplaySpec& spec, bool prompt, bool reuseExisting);
-    void StopSeatBlocking(bool kill);
+    std::string StopSeatBlocking(bool kill);
+    void PollStopOnUi();
+    void FinishStopOnUi(const std::string& error);
     rdp::ViewerCallbacks MakeViewerCallbacks();
     bool RunBackground(std::function<void()> fn);
     void RefreshAppsOnDemand();
@@ -162,7 +165,6 @@ private:
     Json HandleDisplaySet(const Json& req);
     bool RestoreStartupDisplay(int timeoutMs);
     bool SeatReadyNow() const;
-    bool ReclaimChildSession(DWORD sessionId, DWORD expectedPid, bool kill, std::string* error);
     bool ReadSeatDisplay(DisplaySpec* out, SeatAccess* access = nullptr);
     bool WaitSeatDisplayMatch(const DisplaySpec& target, int timeoutMs, int pollMs, bool requireScale,
                               DisplaySpec* measured);
@@ -172,9 +174,11 @@ private:
 
     // ---- state ----
     DaemonOptions options_;
+    UniqueHandle activateWindow_;
     Settings settings_;
     std::string channel_;
     std::wstring logPath_;
+    std::string userName_, logPathUtf8_, stateDirUtf8_;
 
     mutable std::mutex mu_;
     mutable std::condition_variable stateCv_;
@@ -215,6 +219,9 @@ private:
     std::atomic<uint64_t> startGen_{0};
     std::atomic<bool> hostStarting_{false};
     std::atomic<bool> stopInProgress_{false};
+    std::future<std::string> stopResult_;  // UI thread, also polled if a completion message is lost
+    uint64_t stopStartedMs_ = 0;
+    std::atomic<bool> logoffAccepted_{false};
     uint64_t lastDoctorCheckMs_ = 0;
     uint64_t lastViewerCheckMs_ = 0;
     uint64_t viewerGeneration_ = 0;  // UI thread only. Reject a heartbeat spanning a connection change.
@@ -223,6 +230,8 @@ private:
     bool slotBlockedStart_ = false;
     bool doctorPending_ = false;
     std::atomic<uint32_t> disconnectCount_{0};
+    std::atomic<uint32_t> displayDriverFailures_{0};
+    std::atomic<uint64_t> lastRecoveryMs_{0};
     std::atomic<uint64_t> detachedSinceMs_{0};
     std::atomic<bool> shuttingDown_{false};
     uint64_t lastHostCheckMs_ = 0;

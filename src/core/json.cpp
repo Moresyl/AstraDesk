@@ -7,6 +7,7 @@
 #endif
 #include <cmath>
 #include <cstdlib>
+#include <unordered_set>
 
 namespace astra {
 
@@ -36,7 +37,7 @@ size_t PlainPrefix(std::string_view s) {
     return i;
 }
 
-void EscapeString(std::string& out, std::string_view s) {
+void EscapeString(std::string& out, std::string_view s, bool isKey = false) {
     static constexpr char kHex[] = "0123456789abcdef";
     const size_t plain = PlainPrefix(s);
     if (plain >= 1024) out.reserve(out.size() + plain + 256);
@@ -47,7 +48,14 @@ void EscapeString(std::string& out, std::string_view s) {
         out.push_back('"');
         return;
     }
-    for (unsigned char c : SanitizeUtf8(s)) {
+    // String values are normalized on construction. Keys can also be supplied
+    // directly via asObject() and still need validation when serialized.
+    std::string clean;
+    if (isKey) {
+        clean = SanitizeUtf8(s);
+        s = clean;
+    }
+    for (unsigned char c : s) {
         switch (c) {
             case '"': out += "\\\""; break;
             case '\\': out += "\\\\"; break;
@@ -69,7 +77,9 @@ void EscapeString(std::string& out, std::string_view s) {
     out.push_back('"');
 }
 
-class Parser {
+}  // namespace
+
+class Json::Parser {
 public:
     Parser(std::string_view text, std::string* error) : s_(text), err_(error) {}
 
@@ -133,7 +143,12 @@ private:
         if (c == '"') {
             auto v = ParseString();
             if (!v) return std::nullopt;
-            return Json(std::move(*v));
+            // ParseString has already checked the plain ASCII run or sanitized
+            // the decoded bytes. Avoid scanning large screenshot strings twice.
+            Json value;
+            value.type_ = Type::String;
+            value.s_ = std::move(*v);
+            return value;
         }
         if (c == 't') {
             if (Match("true")) return Json(true);
@@ -349,6 +364,7 @@ private:
     std::optional<Json> ParseObject(int depth) {
         ++pos_;  // '{'
         Json obj = Json::object();
+        std::optional<std::unordered_set<std::string>> keys;
         SkipWs();
         if (pos_ < s_.size() && s_[pos_] == '}') {
             ++pos_;
@@ -362,6 +378,16 @@ private:
             }
             auto key = ParseString();
             if (!key) return std::nullopt;
+            // Keep small messages allocation-free for duplicate detection.
+            // Avoid a quadratic scan for large maps and keep insertion order.
+            if (!keys && obj.size() == 64) {
+                keys.emplace().reserve(128);
+                for (const auto& member : obj.asObject()) keys->insert(member.first);
+            }
+            if (keys ? !keys->insert(*key).second : obj.contains(*key)) {
+                Fail("duplicate property name");
+                return std::nullopt;
+            }
             SkipWs();
             if (pos_ >= s_.size() || s_[pos_] != ':') {
                 Fail("expected ':' after property name");
@@ -370,10 +396,6 @@ private:
             ++pos_;
             auto value = ParseValue(depth + 1);
             if (!value) return std::nullopt;
-            if (obj.contains(*key)) {
-                Fail("duplicate property name");
-                return std::nullopt;
-            }
             obj.asObject().emplace_back(std::move(*key), std::move(*value));
             SkipWs();
             if (pos_ >= s_.size()) {
@@ -393,8 +415,6 @@ private:
         }
     }
 };
-
-}  // namespace
 
 std::optional<Json> Json::parse(std::string_view text, std::string* error) {
     if (error) error->clear();
@@ -456,7 +476,7 @@ void Json::dumpTo(std::string& out, int indent, int depth) const {
             for (size_t i = 0; i < obj_.size(); ++i) {
                 if (i) out.push_back(',');
                 newline(depth + 1);
-                EscapeString(out, obj_[i].first);
+                EscapeString(out, obj_[i].first, true);
                 colon();
                 obj_[i].second.dumpTo(out, indent, depth + 1);
             }

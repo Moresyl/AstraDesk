@@ -1,0 +1,75 @@
+<Include xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Property Id="DefaultUIFont" Value="Body" />
+  <Property Id="LocationText" Value="Install folder" />
+  <Property Id="DesktopText" Value="Create a desktop shortcut" />
+  <Property Id="InstallText" Value="Install" />
+  <Property Id="CancelText" Value="Cancel" />
+  <Property Id="UpText" Value="Up" />
+  <Property Id="NewText" Value="New folder" />
+  <Property Id="BrowseText" Value="Browse..." />
+  <SetProperty Id="LocationText" Value="安装位置" After="CostFinalize" Sequence="ui" Condition="UserLanguageID = 2052" />
+  <SetProperty Id="DesktopText" Value="创建桌面快捷方式" After="CostFinalize" Sequence="ui" Condition="UserLanguageID = 2052" />
+  <SetProperty Id="InstallText" Value="安装" After="CostFinalize" Sequence="ui" Condition="UserLanguageID = 2052" />
+  <SetProperty Id="CancelText" Value="取消" After="CostFinalize" Sequence="ui" Condition="UserLanguageID = 2052" />
+  <SetProperty Id="UpText" Value="上一级" After="CostFinalize" Sequence="ui" Condition="UserLanguageID = 2052" />
+  <SetProperty Id="NewText" Value="新建文件夹" After="CostFinalize" Sequence="ui" Condition="UserLanguageID = 2052" />
+  <SetProperty Id="BrowseText" Value="浏览..." After="CostFinalize" Sequence="ui" Condition="UserLanguageID = 2052" />
+  <SetProperty Id="CreateDesktop" Value="1" After="CostFinalize" Sequence="ui" Condition='DESKTOPSHORTCUT = "1"' />
+  <UI>
+    <TextStyle Id="Body" FaceName="Segoe UI" Size="9" />
+    <TextStyle Id="Title" FaceName="Segoe UI" Size="15" Bold="yes" />
+    <Dialog Id="ChooseInstall" Width="330" Height="168" Title="AstraDesk">
+      <Control Id="Icon" Type="Icon" X="16" Y="12" Width="24" Height="24" IconSize="32" Text="ProductIcon" />
+      <Control Id="Name" Type="Text" X="48" Y="14" Width="255" Height="23" Text="{\Title}AstraDesk" />
+      <Control Id="Label" Type="Text" X="16" Y="49" Width="298" Height="12" Text="[LocationText]" />
+      <Control Id="Location" Type="PathEdit" X="16" Y="64" Width="236" Height="18" Property="INSTALLFOLDER" />
+      <Control Id="Browse" Type="PushButton" X="258" Y="63" Width="56" Height="19" Text="[BrowseText]">
+        <Publish Property="BrowsePath" Value="[INSTALLFOLDER]" Order="1" />
+        <Publish Event="SpawnDialog" Value="BrowseFolder" Order="2" />
+      </Control>
+      <Control Id="Desktop" Type="CheckBox" X="16" Y="92" Width="290" Height="14" Text="[DesktopText]"
+               Property="CreateDesktop" CheckBoxValue="1" />
+      <Control Id="Line" Type="Line" X="0" Y="119" Width="330" Height="1" />
+      <Control Id="Install" Type="PushButton" X="180" Y="133" Width="64" Height="21" Text="[InstallText]" Default="yes">
+        <Publish Event="SetTargetPath" Value="INSTALLFOLDER" Order="1" />
+        <Publish Property="DESKTOPSHORTCUT" Value="1" Condition="CreateDesktop" Order="2" />
+        <Publish Property="DESKTOPSHORTCUT" Value="0" Condition="NOT CreateDesktop" Order="3" />
+        <Publish Event="EndDialog" Value="Return" Order="4" />
+      </Control>
+      <Control Id="Cancel" Type="PushButton" X="250" Y="133" Width="64" Height="21" Text="[CancelText]" Cancel="yes">
+        <Publish Event="EndDialog" Value="Exit" />
+      </Control>
+    </Dialog>
+    <Dialog Id="BrowseFolder" Width="330" Height="246" Title="AstraDesk">
+      <Control Id="Folders" Type="DirectoryCombo" X="16" Y="14" Width="182" Height="90"
+               Property="BrowsePath" Fixed="yes" Removable="yes" />
+      <Control Id="Up" Type="PushButton" X="204" Y="13" Width="43" Height="18" Text="[UpText]">
+        <Publish Event="DirectoryListUp" Value="0" />
+      </Control>
+      <Control Id="New" Type="PushButton" X="252" Y="13" Width="62" Height="18" Text="[NewText]">
+        <Publish Event="DirectoryListNew" Value="0" />
+      </Control>
+      <Control Id="List" Type="DirectoryList" X="16" Y="37" Width="298" Height="133" Property="BrowsePath" />
+      <Control Id="Path" Type="PathEdit" X="16" Y="176" Width="298" Height="18" Property="BrowsePath" />
+      <Control Id="OK" Type="PushButton" X="180" Y="210" Width="64" Height="21" Text="OK" Default="yes">
+        <Publish Property="INSTALLFOLDER" Value="[BrowsePath]" Order="1" />
+        <Publish Event="SetTargetPath" Value="INSTALLFOLDER" Order="2" />
+        <Publish Event="EndDialog" Value="Return" Order="3" />
+      </Control>
+      <Control Id="Cancel" Type="PushButton" X="250" Y="210" Width="64" Height="21" Text="[CancelText]" Cancel="yes">
+        <Publish Event="EndDialog" Value="Return" />
+      </Control>
+    </Dialog>
+    <Dialog Id="Progress" Width="330" Height="84" Title="AstraDesk" Modeless="yes" NoMinimize="yes">
+      <Control Id="Name" Type="Text" X="16" Y="15" Width="298" Height="23" Text="{\Title}AstraDesk" TabSkip="no" />
+      <Control Id="Bar" Type="ProgressBar" X="16" Y="48" Width="298" Height="12" ProgressBlocks="yes">
+        <Subscribe Event="SetProgress" Attribute="Progress" />
+      </Control>
+    </Dialog>
+    <InstallUISequence>
+      <Show Dialog="ChooseInstall" Before="Progress" Condition="NOT Installed AND UILevel = 5" />
+      <Show Dialog="Progress" Before="ExecuteAction" Condition="UILevel = 5" />
+    </InstallUISequence>
+  </UI>
+  <Binary Id="ProductIcon" SourceFile="$(Icon)" />
+</Include>

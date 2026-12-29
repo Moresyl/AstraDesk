@@ -10,7 +10,7 @@ param(
 . "$PSScriptRoot\qa-common.ps1"
 
 $rootDir = [IO.Directory]::CreateDirectory($Root).FullName
-$snapshot = Join-Path $rootDir 'AstraDesk.exe'
+$snapshot = Join-Path $rootDir 'AstraDesk-Soak.exe'
 Assert-Astra (!(Test-Path -LiteralPath $snapshot) -and !(Test-Path -LiteralPath "$rootDir\samples.csv")) 'Choose an unused soak output directory'
 Copy-Item -LiteralPath $Exe -Destination $snapshot
 $runtime = Join-Path (Split-Path -Parent $Exe) 'clang_rt.asan_dynamic-x86_64.dll'

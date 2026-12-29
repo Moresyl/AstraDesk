@@ -204,6 +204,19 @@ void TestStrings(TestCase& out) {
 void TestJson(TestCase& out) {
     Suite s("json");
     std::string err;
+    std::string wide = "{";
+    for (int n = 0; n < 4096; ++n) {
+        if (n) wide.push_back(',');
+        wide += std::format("\"item{}\":{}", n, n);
+    }
+    auto map = Json::parse(wide + "}");
+    s.Check(map && map->size() == 4096 && map->dump() == wide + "}" &&
+                !Json::parse(wide + R"(,"item\u0031":0})") && !Json::parse(wide + R"(,"item4095":0})"),
+            "a large object preserves order and rejects earlier and later duplicate keys");
+    Json invalidKey = Json::object();
+    invalidKey.asObject().emplace_back(std::string(1, static_cast<char>(0xff)), "中文\n\t");
+    auto cleanKey = Json::parse(invalidKey.dump());
+    s.Check(cleanKey && cleanKey->str("�") == "中文\n\t", "repair invalid keys and preserve Unicode values");
     auto parsed = Json::parse(R"({"a":1,"b":[true,null,"x"],"c":{"n":-2.5,"big":9007199254740993},"s":"\u4e2d\u6587\ud83d\ude00"})", &err);
     s.Check(parsed.has_value(), "parse sample: " + err);
     if (parsed) {
@@ -240,6 +253,11 @@ void TestJson(TestCase& out) {
     s.Equal(Json(true).dump(), std::string("true"), "bool dump");
     s.Equal(Json(std::string("a\"b\\c\n")).dump(), std::string("\"a\\\"b\\\\c\\n\""), "string escaping");
     s.Check(Json::parse("\"\\u0000\"").has_value(), "escaped NUL is valid");
+    s.Check(Json(0x1p63).asInt(7) == 7 && Json(-0x1p63).asInt(7) == INT64_MIN &&
+            Json(-1e100).asInt(7) == 7 && Json(-2.75).asInt(7) == -2,
+            "integer conversion checks range before truncating");
+    const auto oversized = Json::parse(R"({"n":9223372036854775808})");
+    s.Check(oversized && oversized->find("n")->asInt(42) == 42, "large parsed double uses fallback");
     // Vary the position of the first escape around every SSE2 lane and
     // unaligned tail. Keep a long plain run on both sides of each marker.
     for (size_t n = 0; n < 72; ++n) {
@@ -808,6 +826,16 @@ void TestSetupSafety(TestCase& out) {
             !ClassifyChild(true, MAXDWORD, 2).id, "WTS_CURRENT_SESSION is never a child");
     const auto absent = ClassifyChild(false, MAXDWORD, 2, ERROR_NOT_FOUND);
     s.Check(absent.state == ChildState::Empty && !absent.id, "Windows 11 reports no child with error 1168 and -1");
+    const auto unknown = ClassifyChild(false, 0, 2);
+    s.Check(wts::ConfirmAbsence(absent, 29, true, false, ERROR_SUCCESS) &&
+            wts::ConfirmAbsence(unknown, 29, true, false, ERROR_CTX_WINSTATION_NOT_FOUND) &&
+            wts::ConfirmAbsence(unknown, 29, true, false, ERROR_NOT_FOUND) &&
+            !wts::ConfirmAbsence(unknown, 29, true, false, ERROR_ACCESS_DENIED) &&
+            !wts::ConfirmAbsence(unknown, 29, true, false, ERROR_SUCCESS) &&
+            !wts::ConfirmAbsence(absent, 29, false, false, ERROR_NOT_FOUND) &&
+            !wts::ConfirmAbsence(absent, 29, true, true, ERROR_NOT_FOUND) &&
+            !wts::ConfirmAbsence(ClassifyChild(true, 29, 2), 29, true, false, ERROR_NOT_FOUND),
+            "a missing child requires corroboration before completing logoff");
     s.Check(ClassifyChild(false, MAXDWORD, 2).state == ChildState::Unknown &&
             ClassifyChild(false, MAXDWORD, 2, ERROR_ACCESS_DENIED).state == ChildState::Unknown &&
             ClassifyChild(false, MAXDWORD, 2, RPC_S_SERVER_UNAVAILABLE).state == ChildState::Unknown &&
@@ -923,6 +951,8 @@ void TestEnvelope(TestCase& out) {
             TimeoutsFor(Json{{"op", "desktop.wait"}, {"timeoutMs", 0}}).workMs == 0 &&
             TimeoutsFor(Json{{"op", "run"}}).workMs == 60000 &&
             TimeoutsFor(Json{{"op", "seat.start"}}).clientMs >= 135000 &&
+            TimeoutsFor(Json{{"op", "seat.stop"}}).workMs >= 65000 &&
+            TimeoutsFor(Json{{"op", "seat.stop"}, {"timeoutMs", 2500}}).workMs == 2500 &&
             TimeoutsFor(Json{{"op", "seat.kill"}, {"timeoutMs", -15}}).clientMs >= 16000, "operation defaults");
     const Json ok = MakeOk(Json{{"x", 1}});
     s.Check(IsOk(ok), "MakeOk is ok");
@@ -1316,6 +1346,7 @@ void TestUi(TestCase& out, bool save) {
                                 {"settings", "stopped", 412, 458, false, 96, true},
                                 {"settings-dark", "ready", 618, 687, false, 144, true},
                                 {"stopping", "stopping", 1024, 640, false},
+                                {"stopping-dark", "stopping", 760, 480, false},
                                 {"starting-dark", "starting", 1024, 640, false},
                                 {"control-wide", "ready", 1024, 640, false},
                                 {"compact-dark", "ready", 1720, 1120, false, 192},
@@ -1346,6 +1377,11 @@ void TestUi(TestCase& out, bool save) {
             model.version = kVersionA;
             model.state = scene.state;
             model.stateLabel = i18n::Tr(("state." + model.state).c_str());
+            if (std::string_view(scene.name) == "stopping-dark") {
+                model.logoffAccepted = true;
+                model.stopSeconds = 16;
+                model.preferences.animations = false;
+            }
             model.connected = model.state == "ready";
             model.locked = std::string_view(scene.name) == "locked";
             // A lock notification can precede the callback that clears local control.
@@ -1635,6 +1671,16 @@ void TestCapture(TestCase& out) {
             }
         }
         s.Check(match, std::format("half-size box filter, width {}", width));
+        for (auto format : {"bmp", "jpeg"}) {
+            opts.format = format;
+            const auto strips = encoder.Encode(bgra, w, h, opts);
+            auto reference = opts;
+            reference.maxWidth = 0;
+            reference.region.reset();
+            const auto direct = encoder.Encode(actual, width / 2, 33, reference);
+            s.Check(strips.ok && direct.ok && strips.bytes == direct.bytes,
+                    std::format("{} half-size strips match full encoding at width {}", format, width));
+        }
     }
     opts.region = capture::Region{120, 0, 41, 1};
     s.Check(!encoder.Encode(bgra, w, h, opts).ok, "refuse out-of-bounds crop");
@@ -1642,6 +1688,37 @@ void TestCapture(TestCase& out) {
     s.Check(!encoder.Encode(bgra, w, h, opts).ok, "refuse negative crop");
     opts.region.reset();
     s.Check(!encoder.Encode(bgra, w, h + 1, opts).ok, "reject truncated BGRA");
+    out = s.Finish();
+}
+
+void TestStop(TestCase& out) {
+    Suite s("host.stop");
+    using daemon::StopOutcome;
+    // Virtual clock. The real failure first timed out at 10s, lost RDP at
+    // 16s and only reached stopped at 34s. Never touch a live child here.
+    auto replay = [&](uint64_t goneMs, uint64_t hostLostMs, bool accepted, uint64_t shutdownMs,
+                      StopOutcome expected, int requests, int checks) {
+        uint64_t ms = 0;
+        int submitted = 0, verified = 0;
+        const auto result = daemon::StopTrackedSession(
+            [&] { return ms >= goneMs; },
+            [&] { ++verified; return ms < hostLostMs; },
+            [&] { ++submitted; return accepted; },
+            [&] { return ms; },
+            [&](int delay) { ms += delay; return ms < shutdownMs; });
+        s.Check(result == expected && submitted == requests && verified == checks,
+                std::format("logoff timeline gone={} hostLost={} accepted={} shutdown={}", goneMs, hostLostMs, accepted, shutdownMs));
+        if (result == StopOutcome::Stopped)
+            s.Check(ms >= goneMs && ms - goneMs < (ms <= 60000 ? 150u : 1000u), "finish on first confirmation");
+    };
+    replay(0, 0, false, 5000, StopOutcome::Stopped, 0, 0);
+    replay(450, 1, true, 5000, StopOutcome::Stopped, 1, 1);
+    replay(34439, 16449, true, 90000, StopOutcome::Stopped, 1, 1);
+    replay(61234, 8000, true, 90000, StopOutcome::Stopped, 1, 2);
+    replay(90000, 90000, true, 95000, StopOutcome::StillRunning, 1, 2);
+    replay(90000, 0, true, 95000, StopOutcome::Unverified, 0, 1);
+    replay(90000, 90000, false, 95000, StopOutcome::Refused, 1, 1);
+    replay(90000, 1, true, 20000, StopOutcome::Shutdown, 1, 1);
     out = s.Finish();
 }
 
@@ -1703,6 +1780,20 @@ void TestContinuity(TestCase& out) {
     }
     retry.Reset(now);
     s.Check(retry.CanTry(now, true, false, 0), "unlock or resume can expedite recovery");
+    retry.Detached(now, true);
+    s.Check(retry.CanTry(now, true, false, 0) && !retry.CanTry(now, false, false, 0) &&
+                !retry.CanTry(now, true, true, 0) && !retry.CanTry(now, true, false, 2),
+            "driver failure can use the first heartbeat but must verify the idle viewer");
+    retry.Started(now);
+    retry.Detached(now + 50, true);
+    s.Check(!retry.CanTry(now + 2049, true, false, 0) && retry.CanTry(now + 2050, true, false, 0),
+            "driver errors during reconnect retain exponential backoff");
+    retry.Reset(now + 3000);
+    retry.Detached(now + 4000, true);
+    s.Check(!retry.CanTry(now + 4000, true, false, 0), "repeated driver errors cannot loop rapidly");
+    retry.Reset(now + 20000);
+    retry.Detached(now + 20000, true);
+    s.Check(retry.CanTry(now + 20000, true, false, 0), "later driver failure can recover without grace period");
     out = s.Finish();
 }
 
@@ -1722,6 +1813,10 @@ void TestPipe(TestCase& out) {
             const std::string op = req.str("op");
             if (op == "ping") return MakeOk(Json{{"pong", true}});
             if (op == "echo") return MakeOk(req);
+            if (op == "padding") {
+                const auto n = std::clamp<int64_t>(req.intVal("bytes"), 0, 65536);
+                return MakeOk(std::string(static_cast<size_t>(n), 'Z'));
+            }
             if (op == "fail") return MakeError("expected failure", "selftest_fail", Json{{"extra", 7}});
             return MakeError(i18n::Fmt("err.unknownOp", op), "unknown_op");
         },
@@ -1736,6 +1831,15 @@ void TestPipe(TestCase& out) {
                     echo.find("result")->str("text") == "中文",
                 "echo result");
         s.Check(echo.contains("id"), "response echoes id");
+        Json envelope = MakeOk("");
+        envelope["id"] = 123;
+        const auto overhead = envelope.dump().size() + 1;  // trailing newline
+        for (size_t bytes : {4095, 4096, 4097, 8192, 8193, 65536, 65537}) {
+            const auto n = bytes - overhead;
+            const auto reply = PipeClient::Call(name, Json{{"op", "padding"}, {"bytes", n}, {"id", 123}}, 3000);
+            s.Check(IsOk(reply) && reply.intVal("id") == 123 && reply.str("result") == std::string(n, 'Z'),
+                    std::format("pipe reply at {}-byte boundary", bytes));
+        }
         const std::string large = std::string(65535, 'A') + "中文🪟\"\\" + std::string(1024 * 1024, 'q');
         const Json big = PipeClient::Call(name, Json{{"op", "echo"}, {"text", large}}, 10000);
         s.Check(IsOk(big) && big.find("result") && big.find("result")->str("text") == large,
@@ -1786,7 +1890,8 @@ int Run(const std::vector<std::wstring>& args) {
         {"input.sequence", &TestSequence}, {"setup.safety", &TestSetupSafety},
         {"input.keys", &TestKeys},   {"guard.policy", &TestGuard}, {"settings", &TestSettings}, {"updates", &TestUpdates}, {"pipe.envelope", &TestEnvelope},
         {"capture.frames", &TestCapture}, {"capture.pixels", &TestPixels},
-        {"host.continuity", &TestContinuity}, {"exec.jobs", &TestExec}, {"launch.windows", &TestLauncher},
+        {"host.continuity", &TestContinuity}, {"host.stop", &TestStop},
+        {"exec.jobs", &TestExec}, {"launch.windows", &TestLauncher},
         {"lease", &TestLease},       {"pipe.roundtrip", &TestPipe},
     };
 

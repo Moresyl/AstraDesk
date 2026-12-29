@@ -24,10 +24,10 @@ AstraDesk 的查看器、服务、命令行和 MCP 服务端共用同一个可�
 | `__apply-setup` | 经 UAC 提权的安装助手 | 仅在应用机器设置时工作。平时使用和诊断无需常驻管理员进程 |
 
 1. 默认配置位于 `%LOCALAPPDATA%\AstraDesk`，包括 `config.json` 和滚动日志 `astradesk.log`。`--state-dir` 在启动时绝对化，并传递给相关进程。`--channel` 默认为 `main`。独立测试应同时指定两者。
-2. 每个通道有独立的本机会话互斥体和管道。根据微软的[子会话说明](https://learn.microsoft.com/en-us/windows/win32/termserv/child-sessions)，一台系统同时只能有一个活动且已连接的子会话。切换通道不会增加数量。创建前串行检查占用，无法确认空闲时停止创建。当前会话 ID 有效时，查询成功并返回 `ULONG(-1)` 表示没有子会话。本机 Windows 11 在空闲时还会返回 `FALSE` 并写入 `ULONG(-1)`，错误码为 `ERROR_NOT_FOUND`（1168）。AstraDesk 也接受这一特定组合。其他查询失败仍视作未知。参见 [WTSGetChildSessionId](https://learn.microsoft.com/en-us/windows/win32/api/wtsapi32/nf-wtsapi32-wtsgetchildsessionid)。
+2. 同一 Windows 登录会话内，普通启动共享一个主窗口。重复启动只发出唤回信号，不传递参数。后台启动不会抢焦点。只有同时指定独立状态目录和非默认通道时才使用独立互斥体。控制管道仍按通道隔离。根据微软的[子会话说明](https://learn.microsoft.com/en-us/windows/win32/termserv/child-sessions)，一台系统同时只能有一个活动且已连接的子会话。切换通道不会增加数量。创建前串行检查占用，无法确认空闲时停止创建。当前会话 ID 有效时，查询成功并返回 `ULONG(-1)` 表示没有子会话。本机 Windows 11 在空闲时还会返回 `FALSE` 并写入 `ULONG(-1)`，错误码为 `ERROR_NOT_FOUND`（1168）。AstraDesk 也接受这一特定组合。其他查询失败仍视作未知。参见 [WTSGetChildSessionId](https://learn.microsoft.com/en-us/windows/win32/api/wtsapi32/nf-wtsapi32-wtsgetchildsessionid)。
 3. `src/rdp/viewer.cpp` 使用系统 `atl.dll` 中的 `AtlAxWinInit` 和 `AtlAxGetControl` 托管 RDP ActiveX，开启 `ConnectToChildSession`。工程用自己的 `ComPtr<T>` 管理 COM 引用，无需 ATL 开发头文件。连接点接收连接、登录、断开和尺寸事件。
 4. 登录后通过任务计划程序 COM 接口按会话 ID 启动席位宿主。管道双方核对真实 PID、会话、可执行文件、通道、状态目录及当前绑定关系。宿主跟踪原守护进程的进程对象。原进程退出后，新守护进程必须重新核验归属才能附着。
-5. 停止路径只处理此守护进程跟踪且再次确认的目标。无法确认身份时拒绝，禁止按名字清理进程、按系统发现的任意子会话号注销或回退到主桌面。强制停止是单独的显式请求。`ps.kill` 也检查目标进程的会话。
+5. 停止路径只处理此守护进程跟踪且再次确认的目标。无法确认身份时拒绝，禁止按名字清理进程、按系统发现的任意子会话号注销或回退到主桌面。每次停止只提交一次注销请求。Windows 接受后继续核对原会话，停止期间禁止重连。若 60 秒后仍能确认原宿主就绪，则提示检查阻止注销的应用。宿主已退出时，继续等待系统确认原会话消失。界面通过消息和定时检查两种方式接收结果。强制停止是单独的显式请求。`ps.kill` 也检查目标进程的会话。
 
 ### 状态和重连
 
@@ -43,7 +43,7 @@ ready / detached → stopping → stopped
 `ready` 表示查看器已登录且曾成功连接席位宿主。`detached` 表示已跟踪原会话，正在恢复查看器。两者的 `seatReady` 都可以为真。Windows 登录后可能仍在切换输入桌面，因此首次截图或操作前要等待 `desktopAvailable=true`。只有 `ready`、查看器确认已连接、有宿主 PID、子桌面最近一次采样为 `interactive` 且未超过 12 秒时，`desktopAvailable` 才为真。
 
 - AstraDesk 向 RDP 控件请求 15 秒保活，控件拒绝时再请求 60 秒。约每秒轮询一次连接状态，约每 3 秒检查席位心跳。连接状态读取失败时保留连接，暂停报告桌面可用。
-- 优先让 Windows 自动恢复。控件确认空闲且原宿主身份核验通过时，AstraDesk 静默重试，等待从 1 秒逐步增加至 15 秒，次数不限。单次观察 20 秒后仍在连接的控件继续由 Windows 管理。恢复后核对原进程、会话和新心跳，弃用跨连接的旧样本。
+- 优先让 Windows 自动恢复。控件确认空闲且原宿主身份核验通过时，AstraDesk 静默重试，等待从 1 秒逐步增加至 15 秒，次数不限。显示驱动故障可在下一次身份核验后立即重连，每 15 秒最多一次提前重试。单次观察 20 秒后仍在连接的控件继续由 Windows 管理。恢复后核对原进程、会话和新心跳，弃用跨连接的旧样本。
 - 意外断开时读取一次控件的 `ExtendedDisconnectReason`。仅当已跟踪的桌面收到扩展码 17 时，自动为下次连接请求兼容显示。通过 [IMsRdpExtendedSettings](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpextendedsettings-property) 设置 `EnableFrameBufferRedirection=true` 和 `EnableHardwareMode=false`。若未恢复到 `ready` 就需要再次连接，自动尝试会退回默认方式。手动开启 `graphicsCompatibility` 时则始终优先请求兼容显示。`viewer.graphicsRequest` 记录请求值，Windows 最终采用的图形路径可能不同。
 - `disconnectCount` 统计当前守护进程检测到的意外断线，同一次中断收到重复事件只算一次。`disconnectedMs` 是当前处于 `detached` 的时长。`reconnectCount` 只记录 AstraDesk 实际发起的重连。判断是否中断时还须核对守护进程、宿主 PID 和会话号。
 - 心跳连续丢失 15 秒后，只有确认原宿主进程已退出、查看器仍登录且 WTS 仍指向原子会话，才尝试在原桌面重新启动宿主。桌面程序可以继续运行。宿主进程内的作业状态和缓冲区可能丢失。

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(AstraDesk VERSION 0.5.1 LANGUAGES CXX RC)
+project(AstraDesk VERSION 0.5.2 LANGUAGES CXX RC)
 
 if(NOT MSVC)
     message(FATAL_ERROR "AstraDesk is built with MSVC (Visual Studio 2022 Build Tools, C++20) only.")
@@ -112,7 +112,7 @@ add_executable(AstraDeskSetup WIN32 EXCLUDE_FROM_ALL packaging/setup.cpp
     "${CMAKE_CURRENT_BINARY_DIR}/generated/setup.rc")
 set_target_properties(AstraDeskSetup PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
-target_include_directories(AstraDeskSetup PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/resources")
+target_include_directories(AstraDeskSetup PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/resources" src)
 target_compile_definitions(AstraDeskSetup PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
 target_compile_options(AstraDeskSetup PRIVATE /W4 /WX /utf-8 /permissive- /GS /guard:cf)
 target_link_options(AstraDeskSetup PRIVATE /guard:cf /MANIFEST:NO)
@@ -124,7 +124,7 @@ add_executable(CheckRelease EXCLUDE_FROM_ALL tools/check-release.cpp src/update/
 target_include_directories(CheckRelease PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated" src)
 target_compile_definitions(CheckRelease PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
 target_compile_options(CheckRelease PRIVATE /W4 /WX /utf-8 /permissive-)
-target_link_libraries(CheckRelease PRIVATE bcrypt winhttp shell32 shlwapi ole32 advapi32)
+target_link_libraries(CheckRelease PRIVATE bcrypt winhttp shell32 shlwapi ole32 advapi32 msi)
 set_target_properties(CheckRelease PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 set_target_properties(AstraDesk PROPERTIES
@@ -156,7 +156,8 @@ target_compile_definitions(AstraDesk PRIVATE
 if(ASTRADESK_ASAN)
     # MSVC's default Debug runtime checks conflict with AddressSanitizer.
     string(REGEX REPLACE "[/-]RTC[1su]+" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
-    target_compile_options(AstraDesk PRIVATE /fsanitize=address)
+    # Include source locations for sanitizer reports, also under Release /WX.
+    target_compile_options(AstraDesk PRIVATE /fsanitize=address $<$<CONFIG:Release>:/Z7>)
     target_compile_definitions(AstraDesk PRIVATE ASTRADESK_ASAN=1)
     get_filename_component(msvc_bin "${CMAKE_CXX_COMPILER}" DIRECTORY)
     set(asan_dll "clang_rt.asan_dynamic-x86_64.dll")
@@ -190,10 +191,12 @@ target_link_options(AstraDesk PRIVATE
     /MANIFEST:NO
 )
 if(ASTRADESK_ASAN)
-    target_link_options(AstraDesk PRIVATE /INCREMENTAL:NO)
+    target_link_options(AstraDesk PRIVATE /INCREMENTAL:NO $<$<CONFIG:Release>:/DEBUG:FULL>
+        $<$<CONFIG:Release>:/OPT:REF> $<$<CONFIG:Release>:/OPT:ICF>)
 endif()
 
 target_link_libraries(AstraDesk PRIVATE
+    msi
     winhttp
     d2d1
     dwrite
@@ -235,7 +238,7 @@ if(PWSH_EXECUTABLE)
         "if ($PSVersionTable.PSVersion -lt [version]'7.2') {exit 1}"
         RESULT_VARIABLE PWSH_VERSION_CHECK TIMEOUT 10)
     if(PWSH_VERSION_CHECK STREQUAL "0")
-        foreach(script IN ITEMS smoke mcp-smoke mcp-stateless cold-start bridge-smoke clients-smoke lease-expiry)
+        foreach(script IN ITEMS smoke mcp-smoke mcp-stateless cold-start single-instance bridge-smoke clients-smoke lease-expiry)
             add_test(NAME ${script} COMMAND "${PWSH_EXECUTABLE}" -NoProfile -NonInteractive
                 -File "${CMAKE_CURRENT_SOURCE_DIR}/tools/${script}.ps1" -Exe "$<TARGET_FILE:AstraDesk>")
             set_tests_properties(${script} PROPERTIES TIMEOUT 90)

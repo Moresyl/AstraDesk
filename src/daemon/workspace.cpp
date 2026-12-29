@@ -156,7 +156,10 @@ void Ui::PaintProgress(float cx, float cy) {
     const float start = tau * (t - 0.25f - 0.5f * arc);
     const auto circle = D2D1::Ellipse(D2D1::Point2F(cx, cy), 21, 21);
     rt_->DrawEllipse(circle, Brush(p_.border, 0.7f), 2);
-    Glyph(Icon::Logo, cx, cy, 17, p_.text);
+    if (model_.state == "stopping")
+        FillRound(RectF(cx - 5, cy - 5, cx + 5, cy + 5), 2.5f, p_.text);
+    else
+        Glyph(Icon::Logo, cx, cy, 17, p_.text);
     const auto pen = Brush(p_.text);
     auto point = [&](float a) { return D2D1::Point2F(cx + 21 * std::cos(a), cy + 21 * std::sin(a)); };
     const int steps = 52;
@@ -323,7 +326,14 @@ void Ui::PaintDesktop(const D2D1_RECT_F& area) {
         action = B_Reconnect; icon = Icon::Refresh; label = W("btn.reconnect");
     } else if (progress) {
         title = W(model_.stateLabel);
-        action = state == "starting" ? B_Stop : B_None; icon = Icon::Stop; label = W("btn.stop");
+        if (state == "stopping") {
+            const auto phase = !model_.logoffAccepted ? "stop.preparing" :
+                               model_.stopSeconds < 60 ? "stop.logoff" : "stop.delayed";
+            hint = W(i18n::Fmt(phase, model_.stopSeconds));
+            action = B_StopInBackground; icon = Icon::None; label = W("stop.background");
+        } else {
+            action = B_Stop; icon = Icon::Stop; label = W("btn.stop");
+        }
     } else if (!model_.doctorReady) {
         title = W("home.wait"); hint.clear(); action = B_None;
     } else if (blocked) {
@@ -358,7 +368,8 @@ void Ui::PaintDesktop(const D2D1_RECT_F& area) {
     const float sw = detached ? MeasureWidth(W("btn.stop"), tfButton_) + 38 : 0;
     const float bx = cx - (bw + sw) / 2;
     if (action != B_None)
-        DrawButton(action, label, RectF(bx, by, bx + bw, by + 36), true, !progress, false, progress, icon);
+        DrawButton(action, label, RectF(bx, by, bx + bw, by + 36), action != B_StopInBackground || !model_.locked,
+                   !progress, false, action == B_Stop, icon);
     if (detached)
         DrawButton(B_Stop, W("btn.stop"), RectF(bx + bw + 10, by, bx + bw + sw, by + 36), true, false, false, true);
     if (guide) {

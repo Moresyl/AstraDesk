@@ -22,6 +22,27 @@ try {
 }
 ```
 
+## 隔离回归
+
+- `tools/single-instance.ps1` 用两个文件路径同时启动 12 次，检查只剩一个主进程。另用测试信号检查普通启动会唤回窗口，隐藏和最小化启动不抢焦点。
+- `selftest` 用模拟时钟回放慢注销、请求被拒、身份变化和重复点击，再用模拟查看器检查断开与收尾消息迟到。它不会注销 Windows 会话。
+- `tools/package.ps1` 构建时调用 `tools/verify-package.ps1`，检查安装位置、快捷方式和静默升级的 MSI 计划。请在空闲测试机另行验收实际安装、回滚和卸载。
+- `tools/compare-bench.ps1 -Before .\old\AstraDesk.exe -Exe .\build\bin\AstraDesk.exe` 交替测量管道、JSON 和模拟画面的延迟。不要把合成图像结果当作真实桌面帧率。
+
+以下长测复制待测程序并创建独立通道与状态目录。每轮检查自测、MCP、管道和模拟截图，结果保存在指定目录。
+
+```powershell
+.\tools\stress.ps1 -Exe .\build\bin\AstraDesk.exe -Root "$PWD\build\stress\$([guid]::NewGuid())" -Until ([DateTimeOffset]::Now.AddHours(5)) -Extended
+```
+
+## 查看断开原因
+
+`./tools/diagnose-display.ps1` 对照最近 6 小时的程序日志与 Windows 事件。默认检查断开前后 4 秒，输出中不含日志原文。可用 `-Since` 和 `-LogPath` 指定起始时间和日志。
+
+- `RdpIddEvent` 表示同时段的系统事件 10121 提到了远程显示驱动。`VideoTimeout141` 表示 Windows 报告了[显示引擎超时](https://learn.microsoft.com/en-us/windows-hardware/drivers/debugger/bug-check-0x141---video-engine-timeout-detected)。仅凭两者同时出现无法确定具体硬件或软件原因。
+- `RetryAfterMs` 和 `ReadyAfterMs` 分别表示从断开到发起重连、到恢复就绪的耗时。空值表示未在这段日志中看到对应记录。
+- `status` 中的 `viewer.displayDriverFailures` 统计本次运行中以扩展码 17 开始的断开次数。`viewer.lastRecoveryMs` 记录最近一次从断开到确认恢复的用时。
+
 ## 验证范围
 
 | 项目 | 验证方式 |

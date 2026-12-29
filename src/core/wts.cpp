@@ -147,25 +147,34 @@ int KillSessionProcesses(DWORD sessionId, DWORD excludePid) {
     return killed;
 }
 
-bool LogoffSession(DWORD sessionId, int waitMs) {
+bool RequestLogoff(DWORD sessionId) {
     if (ChildSessionId() != sessionId) return false;
-    BOOL ok = WTSLogoffSession(WTS_CURRENT_SERVER_HANDLE, sessionId, FALSE);
-    DWORD err = ok ? 0 : GetLastError();
-
-    auto gone = [sessionId] {
-        // A failed WTS query alone can also mean a transient service error.
-        const auto child = ProbeChild();
-        return child.state != ChildState::Unknown && child.id != sessionId && !SessionExists(sessionId);
-    };
-    uint64_t deadline = NowMs() + static_cast<uint64_t>(std::max(0, waitMs));
-    while (NowMs() < deadline) {
-        if (gone()) return true;
-        Sleep(150);
-    }
-
-    if (gone()) return true;
-    log::Warn("wts: logoff of session {} did not finish (ok={}, error={})", sessionId, ok ? 1 : 0, err);
+    if (WTSLogoffSession(WTS_CURRENT_SERVER_HANDLE, sessionId, FALSE)) return true;
+    log::Warn("wts: logoff of session {} refused (error={})", sessionId, GetLastError());
     return false;
+}
+
+bool SessionGone(DWORD sessionId) {
+    const auto child = ProbeChild();
+    if (!sessionId || sessionId == MAXDWORD || child.id == sessionId) return false;
+    // Require a successful listing that includes our own session. In particular
+    // an empty result on access denied or service interruption proves nothing.
+    const auto ids = SessionIds();
+    const auto parent = CurrentSessionId();
+    const bool parentListed = parent && std::find(ids.begin(), ids.end(), parent) != ids.end();
+    const bool targetListed = std::find(ids.begin(), ids.end(), sessionId) != ids.end();
+    DWORD error = ERROR_SUCCESS;
+    if (child.state == ChildState::Unknown && parentListed && !targetListed) {
+        // Some systems don't return the no-child sentinel after logoff.
+        // In that case also require an explicit not-found for the original ID.
+        LPWSTR buffer = nullptr;
+        DWORD bytes = 0;
+        SetLastError(ERROR_SUCCESS);
+        if (!WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, sessionId, WTSConnectState, &buffer, &bytes))
+            error = GetLastError();
+        if (buffer) WTSFreeMemory(buffer);
+    }
+    return ConfirmAbsence(child, sessionId, parentListed, targetListed, error);
 }
 
 }  // namespace astra::wts

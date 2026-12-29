@@ -39,8 +39,16 @@ std::vector<DWORD> SessionIds();
 WTS_CONNECTSTATE_CLASS SessionState(DWORD sessionId, bool* ok = nullptr);
 std::wstring SessionStateName(WTS_CONNECTSTATE_CLASS state);
 
-/// Signs the session out and waits up to waitMs for it to disappear.
-bool LogoffSession(DWORD sessionId, int waitMs = 10000);
+// Require two independent observations of the target's absence. A generic
+// query failure, RDP disconnect or a closed pipe cannot establish this.
+constexpr bool ConfirmAbsence(ChildProbe child, DWORD target, bool parentListed,
+                              bool targetListed, DWORD lookupError) {
+    if (!target || target == MAXDWORD || child.id == target || !parentListed || targetListed) return false;
+    return child.state != ChildState::Unknown || lookupError == ERROR_CTX_WINSTATION_NOT_FOUND ||
+           lookupError == ERROR_NOT_FOUND;
+}
+bool RequestLogoff(DWORD sessionId);
+bool SessionGone(DWORD sessionId);
 
 /// Terminates every process in the session (except pid 0/4, the caller and excludePid).
 int KillSessionProcesses(DWORD sessionId, DWORD excludePid = 0);

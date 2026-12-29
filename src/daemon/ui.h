@@ -27,6 +27,8 @@ struct UiModel {
     std::string state = "stopped";
     std::string stateLabel;
     std::string message;
+    uint64_t stopSeconds = 0;
+    bool logoffAccepted = false;
     DWORD sessionId = 0;
     DWORD hostPid = 0;
     bool connected = false;
@@ -99,13 +101,15 @@ public:
     Ui(const Ui&) = delete;
     Ui& operator=(const Ui&) = delete;
 
-    bool Create(HINSTANCE instance, UiCallbacks callbacks, int initialShow, std::string* error);
+    bool Create(HINSTANCE instance, UiCallbacks callbacks, int initialShow, std::string* error,
+                bool attachShell = true);
     void Destroy();
     void RunMessageLoop();
 
     bool HasFlyout() const { return flyout_ != nullptr; }
     HWND Hwnd() const { return hwnd_; }
     void SetModel(const UiModel& model);
+    void SetStopProgress(uint64_t seconds, bool accepted);
     void Refresh();
     void Show();
     void Hide();
@@ -130,6 +134,7 @@ private:
         B_None = 0,
         B_Start,
         B_Stop,
+        B_StopInBackground,
         B_Control,
         B_Fullscreen,
         B_Reconnect,
@@ -231,6 +236,7 @@ private:
     void ToggleDetails();
     void ScrollDetails(float delta);
     void AddTrayIcon();
+    void AttachShell();
     void RemoveTrayIcon();
     void UpdateTrayTip();
     void OnMouseMove(float xDip, float yDip);
@@ -292,6 +298,7 @@ private:
     std::wstring toastText_;
     uint64_t toastUntil_ = 0;
     bool trayAdded_ = false;
+    bool shellAttached_ = false;
     bool balloonShown_ = false;
     UINT taskbarCreatedMsg_ = 0;
 

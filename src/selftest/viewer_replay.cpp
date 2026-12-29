@@ -197,11 +197,60 @@ std::vector<std::string> ViewerReplay::Run() {
     sample();
     d.RecoverViewer(true, true, false, false);
     check(available() && d.PreferCompatibleGraphics(), "retain compatible graphics after verified recovery");
+    const auto previousFailures = d.displayDriverFailures_.load();
+    control.connection = 0;
+    drop(17);
+    drop(17);
+    check(d.retry_.CanTry(NowMs(), true, false, 0) && !d.retry_.CanTry(NowMs(), false, false, 0) &&
+              d.displayDriverFailures_ == previousFailures + 1 && d.sessionId_ == 42 && !available(),
+          "one driver outage permits the next verified heartbeat and is counted once");
+    d.detachedSinceMs_ = NowMs() - 740;
+    control.connection = 1;
+    emit(3);
+    sample();
+    d.RecoverViewer(true, true, false, false);
+    const auto recovered = d.StatusJson();
+    const auto* recoveryInfo = recovered.find("viewer");
+    check(available() && recoveryInfo && recoveryInfo->intVal("displayDriverFailures") == previousFailures + 1 &&
+              recoveryInfo->intVal("lastRecoveryMs") >= 740 && recovered.intVal("disconnectedMs") == 0,
+          "report the verified recovery duration, not an ongoing outage");
     control.connection = 0;
     drop(0);
     d.RecoverViewer(true, true, true, false);
     check(opt.graphicsCompatibility && !d.settings_.viewer.graphicsCompatibility,
           "successful fallback survives another loss without changing saved preferences");
+
+    // Inject the worker's future, so a lost completion notification and late
+    // ActiveX events can be replayed without issuing a real logoff.
+    auto stopping = [&](std::promise<std::string>& result) {
+        d.stopInProgress_ = d.stopRequested_ = true;
+        d.stopStartedMs_ = NowMs();
+        d.stopResult_ = result.get_future();
+        d.SetState("stopping", "");
+    };
+    std::promise<std::string> refused;
+    stopping(refused);
+    const auto generation = d.viewerGeneration_;
+    d.StopSeatOnUi(false);
+    d.StopSeatOnUi(true);
+    drop(17);
+    d.OnTick();
+    check(d.StateSnapshot() == "stopping" && d.stopInProgress_ && d.viewerGeneration_ == generation &&
+              d.sessionId_ == 42 && d.hostPid_ == 101,
+          "additional stops and disconnects leave a pending stop untouched");
+    refused.set_value("refused");
+    d.OnTick();
+    check(!d.stopInProgress_ && !d.stopRequested_ && !d.stopResult_.valid() &&
+              d.StateSnapshot() == "detached" && d.sessionId_ == 42 && d.hostPid_ == 101,
+          "a refused logoff retains the tracked seat");
+    std::promise<std::string> complete;
+    stopping(complete);
+    complete.set_value("");
+    d.OnTick();
+    d.PollStopOnUi();
+    check(d.StateSnapshot() == "stopped" && !d.stopInProgress_ && !d.stopRequested_ &&
+              !d.stopResult_.valid() && !d.sessionId_ && !d.hostPid_ && !d.liveDisplayValid_ && !d.control_,
+          "timer finalizes a stop once even if the worker notification arrives late");
     return failures;
 }
 

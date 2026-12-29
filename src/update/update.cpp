@@ -1,4 +1,5 @@
 #include "update/update.h"
+#include "update/install_path.h"
 
 #include "core/json.h"
 #include "update_key.h"
@@ -105,13 +106,6 @@ bool Get(const wchar_t* host, const std::wstring& path, DWORD limit, std::vector
     return false;
 }
 
-std::wstring InstallPath() {
-    PWSTR dir = nullptr;
-    if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &dir))) return {};
-    ScopeExit free([&] { CoTaskMemFree(dir); });
-    return std::wstring(dir) + L"\\Programs\\AstraDesk\\app\\AstraDesk.exe";
-}
-
 bool ValidFile(HANDLE file, const Release& release) {
     LARGE_INTEGER size{};
     if (!GetFileSizeEx(file, &size) || size.QuadPart != release.bytes || release.bytes > kMaxDownload) return false;
@@ -154,7 +148,7 @@ bool VerifyPackage(const Release& release, const std::vector<uint8_t>& bytes) {
 }
 
 bool IsInstalled() {
-    const auto path = InstallPath();
+    const auto path = install::RegisteredPath();
     return !path.empty() && _wcsicmp(Paths::ExePath().c_str(), path.c_str()) == 0;
 }
 

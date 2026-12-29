@@ -64,7 +64,8 @@ public:
     int64_t asInt(int64_t def = 0) const {
         switch (type_) {
             case Type::Int: return i_;
-            case Type::Double: return static_cast<int64_t>(d_);
+            // INT64_MAX rounds up to 2^63 as a double. Keep the upper bound exclusive.
+            case Type::Double: return d_ >= -0x1p63 && d_ < 0x1p63 ? static_cast<int64_t>(d_) : def;
             case Type::Bool: return b_ ? 1 : 0;
             default: return def;
         }
@@ -195,6 +196,7 @@ public:
     static std::optional<Json> parse(std::string_view text, std::string* error = nullptr);
 
 private:
+    class Parser;
     void dumpTo(std::string& out, int indent, int depth) const;
 
     Type type_ = Type::Null;

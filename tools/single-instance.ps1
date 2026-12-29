@@ -1,0 +1,61 @@
+#requires -Version 7.2
+# Exercise racing launches in a disposable profile. A fake window owner
+# receives foreground requests so this test never needs to steal focus.
+param([string]$Exe = "$PSScriptRoot\..\build\bin\AstraDesk.exe")
+. "$PSScriptRoot\qa-common.ps1"
+$exe = (Resolve-Path -LiteralPath $Exe).Path
+$channel = 'qa' + [guid]::NewGuid().ToString('N').Substring(0, 14)
+$dir = [IO.Directory]::CreateDirectory("$PSScriptRoot\..\build\qa\state $channel").FullName
+$copy = "$dir\AstraDesk-Other.exe"
+Copy-Item -LiteralPath $exe -Destination $copy
+Get-ChildItem -LiteralPath (Split-Path $exe) -Filter 'clang_rt.asan*_dynamic-x86_64.dll' | Copy-Item -Destination $dir
+'{"showWindow":false}' | Set-Content -LiteralPath "$dir\config.json" -Encoding utf8
+
+function Start-IsolatedLaunch([string]$Target, [string]$Mode) {
+    $flags = "--channel $channel --state-dir ""$dir"" $Mode"
+    Start-Process -FilePath $Target -ArgumentList $flags -WindowStyle Hidden -PassThru
+}
+$name = "Local\AstraDesk.Daemon.$channel"
+$created = $false
+$owner = [Threading.Mutex]::new($true, $name, [ref]$created)
+Assert-Astra $created 'Unexpected pre-existing test mutex'
+$signal = [Threading.EventWaitHandle]::new($false, [Threading.EventResetMode]::AutoReset, "$name.Activate")
+try {
+    foreach ($mode in '--hidden','--minimized','','','--tray') {
+        $launch = Start-IsolatedLaunch $copy $mode
+        Assert-Astra ($launch.WaitForExit(5000) -and !$launch.ExitCode) "Repeated launch failed ($mode)"
+        Assert-Astra ($signal.WaitOne(0) -eq (!$mode)) "Unexpected window activation ($mode)"
+        $launch.Dispose()
+    }
+} finally {
+    $signal.Dispose()
+    $owner.ReleaseMutex()
+    $owner.Dispose()
+}
+
+$children = @()
+$instance = [pscustomobject]@{ Exe=$exe; Channel=$channel; StateDir=$dir; Process=$null }
+try {
+    foreach ($i in 0..11) {
+        $children += Start-IsolatedLaunch @($exe,$copy)[$i % 2] '--hidden'
+    }
+    $end = [DateTime]::UtcNow.AddSeconds(15)
+    do {
+        try { $s = Get-AstraResult $instance @{op='status'} 1000 } catch { Start-Sleep -Milliseconds 100 }
+    } while (!$s -and [DateTime]::UtcNow -lt $end)
+    Assert-Astra ($s.channel -eq $channel -and $s.stateDir -eq $dir -and
+        $s.daemonPid -in $children.Id) 'No unique owner of the test profile'
+    $instance.Process = $children | Where-Object Id -eq $s.daemonPid
+    foreach ($child in $children) {
+        if ($child.Id -ne $s.daemonPid) {
+            Assert-Astra ($child.WaitForExit(5000) -and !$child.ExitCode) "Duplicate $($child.Id) did not exit normally"
+        }
+    }
+    $s2 = Get-AstraResult $instance @{op='status'}
+    Assert-Astra (!$s2.windowVisible -and !$s2.sessionId -and $s2.state -eq 'stopped' -and
+        $s2.daemonPid -eq $s.daemonPid) 'A duplicate changed the primary window or session'
+    'PASS foreground signal, silent repeats and 12 simultaneous launches from two paths'
+} finally {
+    if ($instance.Process) { Stop-AstraTestInstance $instance }
+    foreach ($child in $children) { $child.Dispose() }
+}

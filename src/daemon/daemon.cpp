@@ -117,6 +117,10 @@ Daemon::Daemon(DaemonOptions options) : options_(std::move(options)) {
     startupDisplay_.height = std::clamp(settings_.height, 480, 8192);
     startupDisplay_.scale = display::NearestScale(std::clamp(settings_.scale, 100, 500));
     logPath_ = log::Path();
+    // Status polling and UI ticks share the daemon's identity and paths.
+    userName_ = WideToUtf8(proc::CurrentUserName());
+    logPathUtf8_ = WideToUtf8(logPath_);
+    stateDirUtf8_ = WideToUtf8(Paths::StateDir());
 }
 
 Daemon::~Daemon() {
@@ -143,31 +147,53 @@ int Daemon::Run(HINSTANCE instance) {
     instance_ = instance;
     uiThreadId_ = std::this_thread::get_id();
     elevated_ = proc::IsElevated();
-    logPath_ = log::Path();
 
-    // One daemon per channel. A second launch asks the running daemon to show its window.
-    HANDLE mutex = CreateMutexW(nullptr, TRUE, Paths::DaemonMutex(channel_).c_str());
+    // All ordinary launches share one window, even from another install path
+    // or with an overridden channel. A separate profile requires BOTH an
+    // independent state directory and a non-default channel.
+    const bool isolated = channel_ != "main" &&
+        _wcsicmp(Paths::StateDir().c_str(), Paths::DefaultStateDir().c_str()) != 0;
+    const auto name = Paths::DaemonMutex(isolated ? channel_ : "main");
+    const auto activation = name + L".Activate";
+    UniqueHandle mutex(CreateMutexW(nullptr, TRUE, name.c_str()));
     const DWORD mutexErr = GetLastError();
-    if (!mutex) {
+    if (!mutex && mutexErr != ERROR_ACCESS_DENIED) {
         log::Error("daemon: could not create the single-instance mutex: {}", WinErrorUtf8(mutexErr));
         return 1;
     }
-    ScopeExit releaseMutex([&] {
-        if (mutex) {
-            ReleaseMutex(mutex);
-            CloseHandle(mutex);
+    if (!mutex || mutexErr == ERROR_ALREADY_EXISTS) {
+        if (options_.hidden || options_.minimized) return 0;
+        // A signal can only reveal the existing UI. It carries no commands or
+        // arguments, and survives startup before the pipe or window is ready.
+        // Never weaken peer checks for RPCs from a different installation.
+        for (int attempt = 0; attempt < 20; ++attempt) {
+            UniqueHandle event(OpenEventW(EVENT_MODIFY_STATE, FALSE, activation.c_str()));
+            if (event) {
+                PipePeer peer;
+                UniqueHandle lifetime;
+                if (IsOk(PipeClient::ProbeControl(channel_, peer, lifetime, 100)))
+                    AllowSetForegroundWindow(peer.pid);
+                if (SetEvent(event.get())) return 0;
+                break;
+            }
+            if (GetLastError() != ERROR_FILE_NOT_FOUND) break;
+            Sleep(10);
         }
-    });
-    if (mutexErr == ERROR_ALREADY_EXISTS) {
-        if (options_.hidden || options_.minimized) return 0;  // Leave the running window as it is.
+        // Older builds have no activation event.
         Json r = PipeClient::CallControl(channel_, Json{{"op", "seat.show"}}, 2000);
-        if (IsOk(r)) {
+        if (IsOk(r) && r.find("result") && r.find("result")->boolVal("shown")) {
             log::Info("daemon: already running on channel {}; asked it to show the window", channel_);
             return 0;
         }
         log::Warn("daemon: channel {} is held by another AstraDesk process (pipe unreachable)", channel_);
         return 2;
     }
+    ScopeExit releaseMutex([&] {
+        activateWindow_.Reset();
+        ReleaseMutex(mutex.get());
+    });
+    activateWindow_.Reset(CreateEventW(nullptr, FALSE, FALSE, activation.c_str()));
+    if (!activateWindow_) log::Warn("daemon: window activation event unavailable, using control pipe");
 
     const HRESULT hrCom = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
 
@@ -246,7 +272,9 @@ int Daemon::Run(HINSTANCE instance) {
     const int initialShow = options_.hidden ? SW_HIDE : options_.minimized ? SW_SHOWMINNOACTIVE :
                             settings_.viewer.showWindow ? SW_SHOWNORMAL : SW_HIDE;
     std::string err;
-    if (!ui_->Create(instance, std::move(cb), initialShow, &err)) {
+    // An explicitly isolated, hidden test daemon should not claim the user's
+    // shortcuts or display a second tray icon. Attach them on first reveal.
+    if (!ui_->Create(instance, std::move(cb), initialShow, &err, !(isolated && options_.hidden))) {
         log::Error("daemon: could not create the main window: {}", err);
         ui_->Destroy();
         ui_.reset();
@@ -484,13 +512,15 @@ void Daemon::SetState(const std::string& state, const std::string& message) {
             apps_ = Json::object();
             lastAppProbeMs_ = 0;
         }
+        if (state_ == "detached" && state == "ready" && detachedSinceMs_)
+            lastRecoveryMs_ = NowMs() - detachedSinceMs_.load();
+        if (state != "detached") detachedSinceMs_ = 0;
+        else if (!detachedSinceMs_) detachedSinceMs_ = NowMs();
         state_ = state;
         message_ = message;
         if (state != "ready") seatAccess_ = {};
     }
     log::Info("state: {} {}", state, message);
-    if (state != "detached") detachedSinceMs_ = 0;
-    else if (!detachedSinceMs_) detachedSinceMs_ = NowMs();
     stateCv_.notify_all();
     auto refresh = [this] {
         if (StateSnapshot() == "ready") {
@@ -541,6 +571,10 @@ void Daemon::UpdateUi() {
     }
     m.theme = settings_.theme;
     m.preferences = settings_.viewer;
+    if (m.state == "stopping") {
+        m.stopSeconds = (NowMs() - stopStartedMs_) / 1000;
+        m.logoffAccepted = logoffAccepted_;
+    }
     m.disconnects = disconnectCount_;
     m.stateLabel = StateLabel(m.state);
     m.hostStatus = i18n::Tr(!lockKnown_ ? "v.lockUnknown" : hostLocked_ ? "v.locked" : "v.unlocked");
@@ -597,9 +631,9 @@ void Daemon::UpdateUi() {
         }
     }
     m.channel = channel_;
-    m.user = WideToUtf8(proc::CurrentUserName());
-    m.logPath = WideToUtf8(logPath_);
-    m.stateDir = WideToUtf8(Paths::StateDir());
+    m.user = userName_;
+    m.logPath = logPathUtf8_;
+    m.stateDir = stateDirUtf8_;
     m.daemonPid = GetCurrentProcessId();
     m.version = kVersionA;
     m.updateState = update_.state;
@@ -855,7 +889,7 @@ void Daemon::OnViewerDisconnected(int reason) {
             graphicsFallback_ = GraphicsFallback::Requested;
             log::Warn("viewer: display driver failed, requesting compatible graphics on next connection");
         }
-        OnDetached();
+        OnDetached(extended == rdp::kDisplayDriverFailure);
     } else if (IsStartingState() && StateSnapshot() != "starting-host") {
         viewerError_ = desc;
         SetState("error", i18n::Fmt("err.seatFailed", desc));
@@ -1129,6 +1163,7 @@ void Daemon::StartWorker(const DisplaySpec& spec, bool prompt, bool reuseExistin
         if (existing.ours && reuseExisting) {
             log::Info("start: reusing the seat host in child session {}", existing.sessionId);
             std::lock_guard lock(mu_);
+            if (cancelled()) return;
             sessionId_ = existing.sessionId;
             hostPid_ = existing.hostPid;
         } else if (existing.ours) {
@@ -1301,91 +1336,114 @@ void Daemon::StartSeatOnUi() {
     });
 }
 
-bool Daemon::ReclaimChildSession(DWORD sessionId, DWORD expectedPid, bool kill, std::string* error) {
-    const auto owner = precond::ExistingChildSession(channel_);
-    if (!owner.ours || !expectedPid || owner.hostPid != expectedPid || owner.sessionId != sessionId) {
-        if (error) *error = i18n::Fmt("doctor.existing.otherWarn", sessionId);
-        return false;
-    }
-    // Keep the host alive until logoff. If Windows refuses, its jobs remain recoverable.
-    if (kill) wts::KillSessionProcesses(sessionId, expectedPid);
-    if (wts::LogoffSession(sessionId, kill ? 3000 : 10000)) return true;
-    if (error) *error = i18n::Fmt("err.reclaimFailed", sessionId);
-    return false;
-}
-
 void Daemon::StopSeatOnUi(bool kill) {
     if (shuttingDown_.load()) return;
     bool expected = false;
     if (!stopInProgress_.compare_exchange_strong(expected, true)) return;
     stopRequested_.store(true);
+    stopStartedMs_ = NowMs();
+    logoffAccepted_ = false;
     ++viewerGeneration_;
     ++startGen_;
     stateCv_.notify_all();
     SetState("stopping", i18n::Tr("toast.seatStopping"));
     UpdateViewerVisibilityOnUi();
-    UpdateUi();
-    RunBackground([this, kill] { StopSeatBlocking(kill); });
+    if (ui_ && windowVisible_ && !IsIconic(hwnd_)) UpdateWindow(hwnd_);
+    auto work = std::make_shared<std::packaged_task<std::string()>>([this, kill] { return StopSeatBlocking(kill); });
+    stopResult_ = work->get_future();
+    if (!RunBackground([this, work] {
+            (*work)();
+            PostToUi([this] { PollStopOnUi(); });
+        })) {
+        stopResult_ = {};
+        FinishStopOnUi(i18n::Tr("err.stopFailed"));
+    }
 }
 
-void Daemon::StopSeatBlocking(bool kill) {
+std::string Daemon::StopSeatBlocking(bool kill) {
     log::Info("seat: stopping (kill={})", kill);
     // The UI has invalidated pending callbacks. Let their workers finish.
-    WaitForState([this] { return !startActive_.load() && !hostStarting_.load(); }, 5000);
+    if (!WaitForState([this] { return !startActive_.load() && !hostStarting_.load(); }, 5000))
+        return i18n::Tr("err.busyStarting");
     DWORD target = 0, pid = 0;
     {
         std::lock_guard lock(mu_);
         target = sessionId_;
         pid = hostPid_;
     }
-    std::string error;
-    if (target && (wts::ProbeChild().state != wts::ChildState::Empty || wts::SessionExists(target))) {
-        if (!pid) {
+    if (!target || shuttingDown_) return {};
+    const auto outcome = StopTrackedSession(
+        [target] { return wts::SessionGone(target); },
+        [&] {
             const auto owner = precond::ExistingChildSession(channel_);
-            if (owner.ours && owner.sessionId == target) pid = owner.hostPid;
-        }
-        if (!ReclaimChildSession(target, pid, kill, &error)) log::Warn("seat: stop failed: {}", error);
-    }
-
-    auto done = std::make_shared<std::atomic<bool>>(false);
-    RunOnUiSync(
-        [this, done, error] {
-            if (error.empty()) {
-                DisconnectViewerOnUi();
-                {
-                    std::lock_guard lock(mu_);
-                    hostPid_ = sessionId_ = 0;
-                    control_ = liveDisplayValid_ = false;
-                }
-                leases_.ForceRelease("seat_stopped");
-                SetState("stopped", "");
-            } else {
-                // A refused logoff is not a reason to tear down a live viewer,
-                // forget jobs, or exit the daemon. Keep tracking the same seat.
-                quit_ = false;
-                {
-                    std::lock_guard lock(mu_);
-                    control_ = false;
-                }
-                const bool connected = viewer_.ConnectionState() == 1 && viewer_.LoginCompleted();
-                viewerState_ = connected ? 1 : 0;
-                SetState(connected ? "ready" : "detached", error);
-                lastHostCheckMs_ = 0;
-            }
-            stopRequested_.store(false);
-            stopInProgress_.store(false);
-            stateCv_.notify_all();
-            UpdateViewerVisibilityOnUi();
-            UpdateUi();
-            BroadcastState();
-            UpdateTrayAndTitle();
-            if (ui_) ui_->Toast(error.empty() ? i18n::Tr("toast.seatStopped") : error);
-            done->store(true);
-            if (quit_.load()) PostQuitMessage(0);
-            else RefreshDoctorAsync();
+            if (!owner.ours || !owner.hostPid || owner.sessionId != target || (pid && owner.hostPid != pid)) return false;
+            pid = owner.hostPid;
+            return true;
         },
-        20000);
-    if (!done->load()) stopInProgress_.store(false);
+        [&] {
+            if (shuttingDown_) return false;
+            if (kill) wts::KillSessionProcesses(target, pid);
+            if (!wts::RequestLogoff(target)) return false;
+            logoffAccepted_ = true;
+            log::Info("seat: Windows accepted logoff of session {}", target);
+            return true;
+        },
+        [] { return NowMs(); },
+        [this](int ms) {
+            std::unique_lock lock(mu_);
+            return !stateCv_.wait_for(lock, std::chrono::milliseconds(ms), [this] { return shuttingDown_.load(); });
+        });
+    switch (outcome) {
+        case StopOutcome::Unverified: return i18n::Tr("err.stopUnverified");
+        case StopOutcome::Refused: return i18n::Fmt("err.reclaimFailed", target);
+        case StopOutcome::StillRunning: return i18n::Tr("err.stopPending");
+        default: return {};
+    }
+}
+
+void Daemon::PollStopOnUi() {
+    if (!stopResult_.valid() || stopResult_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+    std::string error;
+    try {
+        error = stopResult_.get();
+    } catch (...) {
+        error = i18n::Tr("err.stopFailed");
+    }
+    FinishStopOnUi(error);
+}
+
+void Daemon::FinishStopOnUi(const std::string& error) {
+    if (error.empty()) {
+        DisconnectViewerOnUi();
+        {
+            std::lock_guard lock(mu_);
+            hostPid_ = sessionId_ = 0;
+            control_ = liveDisplayValid_ = false;
+        }
+        leases_.ForceRelease("seat_stopped");
+        SetState("stopped", "");
+        log::Info("seat: stopped after {} ms", NowMs() - stopStartedMs_);
+    } else {
+        log::Warn("seat: stop failed: {}", error);
+        quit_ = false;
+        bool tracked;
+        {
+            std::lock_guard lock(mu_);
+            control_ = false;
+            tracked = sessionId_ != 0;
+        }
+        const bool connected = viewer_.ConnectionState() == 1 && viewer_.LoginCompleted();
+        viewerState_ = connected ? 1 : 0;
+        SetState(connected ? "ready" : tracked ? "detached" : "error", error);
+        lastHostCheckMs_ = 0;
+    }
+    stopRequested_.store(false);
+    stopInProgress_.store(false);
+    stateCv_.notify_all();
+    UpdateViewerVisibilityOnUi();
+    if (ui_) ui_->Toast(error.empty() ? i18n::Tr("toast.seatStopped") : error);
+    if (quit_.load()) PostQuitMessage(0);
+    else if (ui_) RefreshDoctorAsync();
 }
 
 // ====================================================================== reconnect & sign-in
@@ -1536,7 +1594,14 @@ void Daemon::TickUpdates(uint64_t now) {
 
 void Daemon::OnTick() {
     if (shuttingDown_) return;
+    if (activateWindow_ && ui_ && WaitForSingleObject(activateWindow_.get(), 0) == WAIT_OBJECT_0)
+        ui_->Show();
     const auto now = NowMs();
+    if (stopInProgress_) {
+        PollStopOnUi();
+        if (stopInProgress_ && ui_) ui_->SetStopProgress((now - stopStartedMs_) / 1000, logoffAccepted_);
+        return;
+    }
     if (now - lastLockCheckMs_ >= 5000) {
         lastLockCheckMs_ = now;
         if (auto locked = wts::SessionLocked(wts::CurrentSessionId())) OnHostLock(*locked);
@@ -1584,17 +1649,21 @@ void Daemon::CheckViewerConnection(uint64_t now) {
     }
 }
 
-void Daemon::OnDetached() {
+void Daemon::OnDetached(bool displayDriverFailure) {
     if (stopRequested_ || shuttingDown_ || !SeatReadyNow()) return;
     {
         std::lock_guard lock(mu_);
         control_ = false;
     }
-    if (StateSnapshot() != "detached") ++disconnectCount_;
+    const bool initial = StateSnapshot() != "detached";
+    if (initial) {
+        ++disconnectCount_;
+        if (displayDriverFailure) ++displayDriverFailures_;
+    }
     ++viewerGeneration_;
     viewerState_ = 0;
     lastHostCheckMs_ = 0;
-    retry_.Detached(NowMs());
+    if (initial || retry_.Active()) retry_.Detached(NowMs(), initial && displayDriverFailure);
     SetState("detached", i18n::Tr("home.detached"));
     UpdateViewerVisibilityOnUi();
 }
@@ -1739,6 +1808,7 @@ Json Daemon::StatusJson() const {
         apps = apps_;
     }
     Json j = Json::object();
+    j.asObject().reserve(40);
     j["state"] = state;
     j["stateLabel"] = StateLabel(state);
     j["message"] = message;
@@ -1767,6 +1837,8 @@ Json Daemon::StatusJson() const {
     j["viewer"]["connected"] = vstate == 1;
     j["viewer"]["graphicsRequest"] = compatibleGraphicsRequested_.load() ? "compatible" : "default";
     j["viewer"]["lastExtendedDisconnectReason"] = lastExtendedDisconnectReason_.load();
+    j["viewer"]["displayDriverFailures"] = displayDriverFailures_.load();
+    j["viewer"]["lastRecoveryMs"] = lastRecoveryMs_.load();
     j["display"] = SpecJson(cur);
     j["display"]["summary"] = i18n::Fmt("display.summary", cur.width, cur.height, cur.scale);
     j["display"]["live"] = liveValid;
@@ -1775,12 +1847,12 @@ Json Daemon::StatusJson() const {
     j["guard"] = guard::Status();
     j["appsSampled"] = apps.contains("codex");
     for (const char* id : {"codex", "claude", "cua"}) {
-        const auto* app = apps.find(id);
-        j[id] = app ? *app : Json{{"present", false}, {"running", false}};
+        auto* app = apps.find(id);
+        j[id] = app ? std::move(*app) : Json{{"present", false}, {"running", false}};
     }
-    j["user"] = WideToUtf8(proc::CurrentUserName());
-    j["logPath"] = WideToUtf8(logPath_);
-    j["stateDir"] = WideToUtf8(Paths::StateDir());
+    j["user"] = userName_;
+    j["logPath"] = logPathUtf8_;
+    j["stateDir"] = stateDirUtf8_;
     j["version"] = kVersionA;
     j["language"] = i18n::Code(i18n::Current());
     const bool live = state == "ready" || state == "detached";
@@ -2355,7 +2427,8 @@ Json Daemon::HandleRequest(const Json& req, PipePeer caller) {
         const bool kill = op == "seat.kill" || req.boolVal("kill", false);
         if (StateSnapshot() != "stopped" || stopInProgress_.load() ||
             PipeClient::IsAlive(Paths::SeatPipe(channel_), 200)) {
-            OnUi([this, kill] { StopSeatOnUi(kill); }, 10000);
+            if (!OnUi([this, kill] { StopSeatOnUi(kill); return true; }, 10000))
+                return MakeError(i18n::Fmt("err.timeout", i18n::Tr("misc.seat")), "timeout", StatusJson());
             const int timeoutMs = TimeoutsFor(req).workMs;
             if (!WaitForState([this] { return !stopInProgress_.load(); }, timeoutMs))
                 return MakeError(i18n::Fmt("err.timeout", i18n::Tr("misc.seat")), "timeout", StatusJson());

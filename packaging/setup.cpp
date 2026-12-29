@@ -3,6 +3,7 @@
 #include <msi.h>
 #include <shellapi.h>
 #include <shlobj.h>
+#include "update/install_path.h"
 
 #include <array>
 #include <string>
@@ -54,14 +55,6 @@ struct TempPackage {
     }
 };
 
-std::wstring AppPath() {
-    PWSTR dir = nullptr;
-    if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &dir))) return {};
-    const auto path = std::wstring(dir) + L"\\Programs\\AstraDesk\\app\\AstraDesk.exe";
-    CoTaskMemFree(dir);
-    return path;
-}
-
 bool WaitForParent(const wchar_t* pid) {
     wchar_t* end = nullptr;
     const DWORD id = wcstoul(pid, &end, 10);
@@ -97,8 +90,7 @@ UINT Install(HINSTANCE instance, const std::wstring& app, bool silent) {
     } else CloseHandle(lock);
     TempPackage package;
     if (!package.Extract(instance)) return ERROR_INSTALL_PACKAGE_INVALID;
-    MsiSetInternalUI(silent ? INSTALLUILEVEL_NONE :
-                     static_cast<INSTALLUILEVEL>(INSTALLUILEVEL_BASIC | INSTALLUILEVEL_PROGRESSONLY), nullptr);
+    MsiSetInternalUI(silent ? INSTALLUILEVEL_NONE : INSTALLUILEVEL_FULL, nullptr);
     return MsiInstallProductW(package.file.c_str(), L"REBOOT=ReallySuppress MSIRESTARTMANAGERCONTROL=Disable");
 }
 }  // namespace
@@ -114,14 +106,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     LocalFree(args);
     if ((count != 1 && !quiet && !update) || (mode != L"hidden" && mode != L"minimized" && mode != L"normal"))
         return ERROR_INVALID_PARAMETER;
-    const auto app = AppPath();
+    const auto app = astra::install::CurrentPath();
     if (app.empty()) return ERROR_PATH_NOT_FOUND;
     if (update && !WaitForParent(pid.c_str())) return ERROR_TIMEOUT;
 
     UINT result = Install(instance, app, quiet || update);
     if (!quiet && (result == ERROR_SUCCESS || update)) {
         // On rollback the previous version can resume with its original visibility.
-        if (!Start(app, mode) && result == ERROR_SUCCESS) result = ERROR_OPEN_FAILED;
+        const auto installed = result == ERROR_SUCCESS ? astra::install::RegisteredPath() : app;
+        if ((installed.empty() || !Start(installed, mode)) && result == ERROR_SUCCESS) result = ERROR_OPEN_FAILED;
     }
     if (result && !quiet && !update && result != ERROR_INSTALL_USEREXIT) {
         const bool zh = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_CHINESE;

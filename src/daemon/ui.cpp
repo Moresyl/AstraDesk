@@ -70,7 +70,7 @@ Ui::~Ui() {
     Destroy();
 }
 
-bool Ui::Create(HINSTANCE instance, UiCallbacks callbacks, int initialShow, std::string* error) {
+bool Ui::Create(HINSTANCE instance, UiCallbacks callbacks, int initialShow, std::string* error, bool attachShell) {
     instance_ = instance;
     callbacks_ = std::move(callbacks);
 
@@ -112,11 +112,9 @@ bool Ui::Create(HINSTANCE instance, UiCallbacks callbacks, int initialShow, std:
 
     UpdateFrame();
     taskbarCreatedMsg_ = RegisterWindowMessageW(L"TaskbarCreated");
-    RegisterHotKey(hwnd_, kHotkeyStop, MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, 'K');
-    RegisterHotKey(hwnd_, kHotkeyFullscreen, MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, 'F');
     WTSRegisterSessionNotification(hwnd_, NOTIFY_FOR_THIS_SESSION);
     SetTimer(hwnd_, kTimerTick, 250, nullptr);
-    AddTrayIcon();
+    if (attachShell) AttachShell();
 
     alive_ = true;
     if (initialShow != SW_HIDE) {
@@ -136,8 +134,11 @@ void Ui::Destroy() {
         RemoveTrayIcon();
         KillTimer(hwnd_, kTimerMotion);
         KillTimer(hwnd_, kTimerTick);
-        UnregisterHotKey(hwnd_, kHotkeyStop);
-        UnregisterHotKey(hwnd_, kHotkeyFullscreen);
+        if (shellAttached_) {
+            UnregisterHotKey(hwnd_, kHotkeyStop);
+            UnregisterHotKey(hwnd_, kHotkeyFullscreen);
+            shellAttached_ = false;
+        }
         WTSUnRegisterSessionNotification(hwnd_);
         DestroyWindow(hwnd_);
         hwnd_ = nullptr;
@@ -237,7 +238,8 @@ void Ui::SetModel(const UiModel& model) {
         model.doctorOk != model_.doctorOk || model.slot != model_.slot || model.doctorReady != model_.doctorReady ||
         model.english != model_.english || model.preferences.compactSidebar != model_.preferences.compactSidebar)
         ResetInput();
-    if (IsRestingState(model_.state) && !IsRestingState(model.state)) {
+    if ((IsRestingState(model_.state) && !IsRestingState(model.state)) ||
+        (model.state == "stopping" && model_.state != "stopping")) {
         mcpOpen_ = false;
         detailsOpen_ = false;
         detailsScroll_ = 0;
@@ -260,12 +262,20 @@ void Ui::SetModel(const UiModel& model) {
     Refresh();
 }
 
+void Ui::SetStopProgress(uint64_t seconds, bool accepted) {
+    if (model_.state != "stopping" || (model_.stopSeconds == seconds && model_.logoffAccepted == accepted)) return;
+    model_.stopSeconds = seconds;
+    model_.logoffAccepted = accepted;
+    if (IsVisible()) Refresh();
+}
+
 void Ui::Refresh() {
     if (hwnd_ && IsWindow(hwnd_)) InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
 void Ui::Show() {
     if (!alive_ || !hwnd_) return;
+    AttachShell();
     if (IsIconic(hwnd_)) ShowWindow(hwnd_, SW_RESTORE);
     ShowWindow(hwnd_, IsZoomed(hwnd_) ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
     // A launcher can supply SW_HIDE for the first ShowWindow call. An explicit
@@ -609,6 +619,8 @@ bool Ui::RenderPreview(const UiModel& model, ID2D1RenderTarget* target, bool det
         if (model.state == "stopped" && !model.SlotBlocked() && model.doctorOk &&
             has(B_Start) != model.doctorReady) return false;
         if (model.state == "detached" && (!has(B_Reconnect) || !has(B_Stop))) return false;
+        if (model.state == "stopping" && (has(B_Stop) || has(B_Reconnect) || has(B_Start) ||
+            has(B_StopInBackground) == model.locked)) return false;
     }
     if (home && details && (has(B_Start) || has(B_ClientFirst))) return false;
     if (details && !(has(B_OpenLog) && has(B_CopyLog) && has(B_Recheck))) return false;
@@ -840,6 +852,7 @@ void Ui::Invoke(ButtonId id) {
             break;
         case B_Start: if (callbacks_.onStart && !model_.SlotBlocked()) callbacks_.onStart(); break;
         case B_Stop: RequestStop(false); break;
+        case B_StopInBackground: if (model_.state == "stopping") Hide(); break;
         case B_Minimize: PostMessageW(hwnd_, WM_SYSCOMMAND, SC_MINIMIZE, 0); break;
         case B_Maximize: PostMessageW(hwnd_, WM_SYSCOMMAND, IsZoomed(hwnd_) ? SC_RESTORE : SC_MAXIMIZE, 0); break;
         case B_CloseWindow: PostMessageW(hwnd_, WM_CLOSE, 0, 0); break;
@@ -911,8 +924,16 @@ void Ui::OnMouseUp(float xDip, float yDip) {
 
 // ====================================================================== tray
 
+void Ui::AttachShell() {
+    if (shellAttached_ || !hwnd_) return;
+    shellAttached_ = true;
+    RegisterHotKey(hwnd_, kHotkeyStop, MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, 'K');
+    RegisterHotKey(hwnd_, kHotkeyFullscreen, MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, 'F');
+    AddTrayIcon();
+}
+
 void Ui::AddTrayIcon() {
-    if (!hwnd_ || trayAdded_) return;
+    if (!shellAttached_ || !hwnd_ || trayAdded_) return;
     NOTIFYICONDATAW nid{};
     nid.cbSize = sizeof(nid);
     nid.hWnd = hwnd_;
@@ -1100,6 +1121,23 @@ bool Ui::CheckNativeFrame() {
     if (!IsIconic(hwnd) || !IsWindowVisible(hwnd) || frame.IsVisible()) return false;
     ShowWindow(hwnd, SW_SHOWNOACTIVATE);
     if (!frame.IsVisible()) return false;
+    auto stopping = frame.model_;
+    stopping.state = "stopping";
+    stopping.preferences.animations = true;
+    frame.motionEnabled_ = true;
+    frame.detailsOpen_ = true;
+    frame.SetModel(stopping);
+    if (!frame.animate_ || frame.detailsOpen_) return false;
+    frame.SetStopProgress(11, true);
+    if (!frame.animate_ || frame.model_.stopSeconds != 11 || !frame.model_.logoffAccepted) return false;
+    frame.Invoke(B_StopInBackground);
+    if (frame.animate_ || IsWindowVisible(hwnd)) return false;
+    stopping.preferences.animations = false;
+    frame.SetModel(stopping);
+    ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+    frame.UpdateAnimation();
+    frame.SetStopProgress(34, true);
+    if (frame.animate_ || frame.model_.stopSeconds != 34) return false;
     SendMessageW(hwnd, WM_CLOSE, 0, 0);
     return IsWindow(hwnd) && !IsWindowVisible(hwnd);
 }

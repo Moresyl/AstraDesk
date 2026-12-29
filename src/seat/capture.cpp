@@ -274,18 +274,6 @@ void PackBgr(const uint8_t* bgra, uint8_t* bgr, size_t count) {
     for (size_t i = 0; i < count; ++i) std::memcpy(bgr + 3 * i, bgra + 4 * i, 3);
 }
 
-HRESULT WriteBgr(IWICBitmapFrameEncode* frame, const uint8_t* pixels, UINT width, UINT height) {
-    const UINT stripHeight = std::min(32u, height);
-    std::vector<uint8_t> strip(3 * width * stripHeight);
-    for (UINT y = 0; y < height; y += stripHeight) {
-        const UINT rows = std::min(stripHeight, height - y);
-        PackBgr(pixels + 4 * y * width, strip.data(), width * rows);
-        HRESULT hr = frame->WritePixels(rows, 3 * width, 3 * width * rows, strip.data());
-        if (FAILED(hr)) return hr;
-    }
-    return S_OK;
-}
-
 // Half-size screenshots are a common vision-model input. Compute the
 // exact average of each 2x2 block, with a single rounding at the end.
 void DownsampleHalf(const uint8_t* src, uint8_t* dst, int width, int height) {
@@ -314,6 +302,29 @@ void DownsampleHalf(const uint8_t* src, uint8_t* dst, int width, int height) {
     }
 }
 
+// Keep at most 32 output rows in scratch memory. For exact 2:1 scaling,
+// consume two source rows per output row without a second full-frame buffer.
+HRESULT WriteStrips(IWICBitmapFrameEncode* frame, const uint8_t* pixels, UINT width, UINT height,
+                    bool half, bool bgr) {
+    const UINT stripHeight = std::min(32u, height);
+    const size_t count = static_cast<size_t>(width) * stripHeight;
+    auto scaled = half ? std::make_unique_for_overwrite<uint8_t[]>(count * 4) : nullptr;
+    auto packed = bgr ? std::make_unique_for_overwrite<uint8_t[]>(count * 3) : nullptr;
+    const UINT stride = width * (bgr ? 3 : 4);
+    for (UINT y = 0; y < height; y += stripHeight) {
+        const UINT rows = std::min(stripHeight, height - y);
+        const auto* src = pixels + static_cast<size_t>(y) * width * (half ? 16 : 4);
+        if (half) {
+            DownsampleHalf(src, scaled.get(), static_cast<int>(width * 2), static_cast<int>(rows * 2));
+            src = scaled.get();
+        }
+        if (bgr) PackBgr(src, packed.get(), width * rows);
+        const HRESULT hr = frame->WritePixels(rows, stride, rows * stride, bgr ? packed.get() : scaled.get());
+        if (FAILED(hr)) return hr;
+    }
+    return S_OK;
+}
+
 bool EncodeWic(std::span<const uint8_t> pixels, int width, int height, const Options& options,
                std::vector<uint8_t>& out, int& outWidth, int& outHeight, std::string& error) {
     bool jpeg = false;
@@ -326,13 +337,10 @@ bool EncodeWic(std::span<const uint8_t> pixels, int width, int height, const Opt
         error = "WIC imaging factory is not available";
         return false;
     }
-    std::vector<uint8_t> half;
-    if (width % 2 == 0 && height % 2 == 0 && options.maxWidth == width / 2) {
-        half.resize(pixels.size() / 4);
-        DownsampleHalf(pixels.data(), half.data(), width, height);
+    const bool half = width % 2 == 0 && height % 2 == 0 && options.maxWidth == width / 2;
+    if (half) {
         width /= 2;
         height /= 2;
-        pixels = half;
     }
     const bool resize = options.maxWidth > 0 && width > options.maxWidth;
     const bool rawPng = !jpeg && !bmp && !resize;
@@ -414,9 +422,9 @@ bool EncodeWic(std::span<const uint8_t> pixels, int width, int height, const Opt
     if (SUCCEEDED(hr)) {
         // Data already has WIC's native BGRA layout. Skip allocating a second
         // full-size WIC bitmap and copying all rows back out of it.
-        if (rawPng) hr = frame->WritePixels(targetH, targetW * 4, static_cast<UINT>(pixels.size()),
-                                            const_cast<BYTE*>(pixels.data()));
-        else if (!resize) hr = WriteBgr(frame.Get(), pixels.data(), targetW, targetH);
+        if (rawPng && !half) hr = frame->WritePixels(targetH, targetW * 4, static_cast<UINT>(pixels.size()),
+                                                     const_cast<BYTE*>(pixels.data()));
+        else if (!resize) hr = WriteStrips(frame.Get(), pixels.data(), targetW, targetH, half, jpeg || bmp);
         else hr = frame->WriteSource(source.Get(), nullptr);
     }
     if (SUCCEEDED(hr)) hr = frame->Commit();
@@ -490,8 +498,12 @@ Result FrameEncoder::EncodeImpl(std::span<const uint8_t> pixels, int width, int 
                 options.quality == quality_ && options.maxWidth == maxWidth_ && options.cursor == cursor_ &&
                 result.format == last_.format && previous_.size() == size;
     bool same = result.baselineMatched;
-    for (int y = 0; same && !retainedPixels && y < region.height; ++y)
-        same = std::memcmp(row(y), previous_.data() + y * stride, stride) == 0;
+    const bool contiguous = region.width == buffer.width;
+    if (same && !retainedPixels) {
+        if (contiguous) same = std::memcmp(row(0), previous_.data(), size) == 0;
+        else for (int y = 0; same && y < region.height; ++y)
+            same = std::memcmp(row(y), previous_.data() + y * stride, stride) == 0;
+    }
     if (same) {
         result = last_;
         result.baselineMatched = true;
@@ -506,9 +518,13 @@ Result FrameEncoder::EncodeImpl(std::span<const uint8_t> pixels, int width, int 
     std::vector<uint8_t> transient;
     auto& bitmap = keep ? previous_ : transient;
     last_ = {};
-    bitmap.resize(size);
-    for (int y = 0; y < region.height; ++y)
-        std::memcpy(bitmap.data() + stride * y, row(y), stride);
+    if (contiguous) {
+        bitmap.assign(row(0), row(0) + size);
+    } else {
+        bitmap.resize(size);
+        for (int y = 0; y < region.height; ++y)
+            std::memcpy(bitmap.data() + stride * y, row(y), stride);
+    }
     result.ok = EncodeWic(bitmap, region.width, region.height, options, result.bytes,
                           result.width, result.height, result.error);
     if (keep && result.ok) {
