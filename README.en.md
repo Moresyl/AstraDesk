@@ -1,0 +1,42 @@
+<div align="center">
+
+<img src="docs/images/icon.png" width="76" alt="">
+
+# AstraDesk
+
+**Give your AI agent a separate Windows desktop. Keep your mouse and keyboard.**
+
+[简体中文](README.md) · English
+
+[**Download for Windows x64**](https://github.com/Moresyl/AstraDesk/releases/latest) · [MCP guide in Chinese](docs/MCP.md) · [MIT license](LICENSE)
+
+<img src="docs/images/home.png" width="900" alt="AstraDesk home screen with desktop controls and quick start guide">
+
+</div>
+
+AstraDesk runs a local MCP server. Codex, Claude Code and other MCP clients can inspect windows, read UI Automation controls and interact with apps in a Windows child session while you work on your main desktop.
+
+## Try it
+
+1. Install the EXE or MSI from [Releases](https://github.com/Moresyl/AstraDesk/releases/latest). Open **Environment check**, then select **Start desktop**.
+2. In **MCP connections**, select **Read only** and click your client to copy its configuration. Merge it into your existing MCP settings and reload the client.
+3. Ask your agent to check the connection.
+
+> Call only `astradesk_status`. Tell me whether `desktopAvailable` is true. Do not take screenshots or interact with apps.
+
+<div align="center">
+<img src="docs/images/mcp-dark.png" width="41%" alt="MCP clients and permissions">
+<img src="docs/images/settings.png" width="41%" alt="Desktop preferences and automatic updates">
+</div>
+
+Switch to **Desktop control** and copy the new configuration when you want a trusted client to interact with apps. Click **View only** to take control yourself, then **In control** to release the mouse and keyboard.
+
+## Before you start
+
+- Requires Windows x64 with Remote Desktop hosting and child sessions. Windows 11 Pro or Enterprise is recommended. Multiple clients can share one child session.
+- Both desktops share your Windows account and file permissions. Only connect clients you trust.
+- Closing the viewer leaves the desktop running in the system tray. **Stopping the desktop closes its apps.** Automatic updates wait until the desktop has stopped and the client is idle.
+
+## Star history
+
+[![AstraDesk Star history](https://api.star-history.com/svg?repos=Moresyl/AstraDesk&type=Date)](https://www.star-history.com/#Moresyl/AstraDesk&Date)
