@@ -34,7 +34,7 @@ Switch to **Desktop control** and copy the new configuration when you want a tru
 ## Before you start
 
 - Requires Windows x64 with Remote Desktop hosting and child sessions. Windows 11 Pro or Enterprise is recommended. Multiple clients can share one child session.
-- Both desktops share your Windows account and file permissions. Only connect clients you trust.
+- Both desktops share your Windows account and file permissions. Only connect clients you trust. [Privacy and data handling](docs/PRIVACY.md#english)
 - Closing the viewer leaves the desktop running in the system tray. **Stopping the desktop closes its apps.** Automatic updates wait until the desktop has stopped and the client is idle.
 
 ## Star history

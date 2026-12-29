@@ -39,7 +39,7 @@
 - 独立桌面与主桌面共用账户和文件权限。请只向可信客户端开放操作权限。**停止桌面会关闭其中的程序。**
 - 安装版默认自动检查更新，验证签名和安装包后，在桌面停止且客户端空闲时安装并重启。可在「设置」中关闭或手动检查。
 
-[接入 MCP](docs/MCP.md) · [函数调用](docs/BRIDGE.md) · [架构](docs/ARCHITECTURE.md) · [构建与测试](docs/VERIFICATION.md) · [发布与更新](docs/RELEASE.md)
+[接入 MCP](docs/MCP.md) · [函数调用](docs/BRIDGE.md) · [隐私说明](docs/PRIVACY.md) · [架构](docs/ARCHITECTURE.md) · [构建与测试](docs/VERIFICATION.md) · [发布与更新](docs/RELEASE.md)
 
 ## Star history
 
