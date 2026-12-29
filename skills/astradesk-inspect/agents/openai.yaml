@@ -1,0 +1,4 @@
+interface:
+  display_name: "AstraDesk Inspector"
+  short_description: "Check Windows app controls in an AstraDesk session"
+  default_prompt: "Use $astradesk-inspect to check whether the Save button in my active AstraDesk app is enabled, without taking a screenshot."

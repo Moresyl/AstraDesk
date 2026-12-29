@@ -29,6 +29,7 @@ AstraDesk 提供本机 stdio MCP 服务。客户端每次拉起 `AstraDesk.exe m
 
 ### 权限与协作
 
+- 只想检查窗口和控件时，可用[只读检查技能](../skills/astradesk-inspect/SKILL.md)。运行 `AstraDesk.exe mcp-config codex --read-only --only astradesk_status,astradesk_windows,astradesk_elements` 生成专用配置。Claude Code 用户把 `codex` 换成 `claude`。这个连接不提供截图和输入工具。
 - 首次使用建议 `--read-only`。它只提供表中的 15 个观察工具，禁止截图写文件。观察数据仍可能含隐私信息。
 - `--only` 接受逗号分隔的完整工具名，同时限制发现和执行。仅选择观察工具时自动只读。含写工具的名单必须包含 `astradesk_lease`。名单模式不发布额外资源和提示词，获取租约不会启动席位，禁止传 `startSeat=true`。
 - 全量模式开放 50 个工具，包括执行任意用户权限命令、修改显示、注销席位。请只给可信客户端。只读和全量是按本连接设定的权限。同一 Windows 账户仍可独立运行其他程序。
