@@ -31,7 +31,7 @@ AstraDesk 提供本机 stdio MCP 服务。客户端每次拉起 `AstraDesk.exe m
 
 `qwen` 和 `dsh` 从 0.5.2 起提供。0.5.1 可用 `--agent qwen mcp-config generic --only astradesk_status --read-only` 生成 Qwen Code 片段。DSH 的旧版转换示例见[指南](DSH.md#astradesk-051)。
 
-只想确认桌面是否可用时，可用 [OpenClaw](openclaw/README.md)、[Gemini CLI](STATUS-CLIENTS.md#gemini-cli) 或 [DeepChat、Python 和 Java 客户端](STATUS-CLIENTS.md) 的只读示例。它们只开放 `astradesk_status`，可区分后台离线和桌面未启动。状态可能包含用户名和本地路径，请使用可信模型。
+只想确认桌面是否可用时，可用 [CC Switch](STATUS-CLIENTS.md#cc-switch)、[OpenClaw](openclaw/README.md)、[Gemini CLI](STATUS-CLIENTS.md#gemini-cli) 或 [DeepChat、Python 和 Java 客户端](STATUS-CLIENTS.md) 的只读示例。它们只开放 `astradesk_status`，可区分后台离线和桌面未启动。状态可能包含用户名和本地路径，请使用可信模型。
 
 合并到相应客户端的配置后重新加载，先测试 `astradesk_status`。`daemonRunning=false` 说明服务尚未连接到 AstraDesk 守护进程。启动相同路径、通道、状态目录的查看器。更换安装位置后重新生成配置。客户端版本、实际联通检查见[验证记录](VERIFICATION.md)。
 
@@ -48,6 +48,8 @@ AstraDesk 提供本机 stdio MCP 服务。客户端每次拉起 `AstraDesk.exe m
 - 执行前先取得租约，检查 `granted`，未获准时等待或结束。默认 120 秒，允许 10–600 秒，等待上限 120 秒。任务长时提前续约。释放后守护进程会清理按下的输入，按需还原临时显示参数。保留工作环境请释放租约，不要用 `stop` 或 `quit` 清场。
 
 ## 桌面连续性
+
+MCP 客户端重连后可能重新查询状态。即使 `daemonPid` 相同，两次查询之间的控制租约也可能已释放。若第一次回复丢失，第二次结果只能说明当时的状态。排查时按连接和请求 ID 配对，并单独记录回复是否送达。参见 [Qwen Code 的重放实验](https://github.com/QwenLM/qwen-code/discussions/23147)。
 
 `astradesk_doctor` 返回 `childSessionState` 和 `childSessionId`。若为 `other` 或 `unknown`，保留已有环境并等待。正在运行时，关闭窗口、退出 MCP 客户端或释放租约都会保留桌面。已连接时重复请求重连会保持原连接。没有收到写入回执时，先检查界面与结果，避免重复提交。
 

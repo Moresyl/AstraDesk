@@ -2,6 +2,20 @@
 
 同一次 Windows 登录中，多个客户端可以共用一个 AstraDesk 主进程。每个客户端会启动自己的 `AstraDesk.exe mcp` 通信进程。关闭其中一个连接，其他客户端仍可继续查询。
 
+## CC Switch
+
+在 AstraDesk 程序目录打开 PowerShell，生成一份仅查询状态的配置。
+
+```powershell
+.\AstraDesk.exe mcp-config generic --read-only --only astradesk_status
+```
+
+在 [CC Switch 的 MCP 面板](https://github.com/farion1231/cc-switch/blob/main/docs/user-manual/zh/3-extensions/3.1-mcp.md)选择「添加 MCP → 粘贴配置」，粘贴整段 JSON。确认名称是 `astradesk`，再选择要同步的客户端。若已有同名服务，先核对原配置和权限，避免覆盖。
+
+如果手里只有 VS Code 的 `mcp.json`，复制 `servers` 里面的 `{"astradesk": {…}}` 这一层，保留名称和完整参数。不要粘贴整个文件。在[已测试的解析器版本](https://github.com/farion1231/cc-switch/blob/c491ea778ece41134020be02dd435f224e49136a/src/components/mcp/mcpDraft.ts#L286-L342)中，带 `servers` 外层的整份配置无法识别。
+
+路径里有空格时，`command` 仍然只填程序路径，`args` 中的每个参数独占一项。重新连接后，确认这个服务只列出 `astradesk_status`。状态可能包含用户名和本机路径，请只交给可信客户端和模型。
+
 ## DeepChat
 
 在 AstraDesk 程序目录打开 PowerShell，运行以下命令。
