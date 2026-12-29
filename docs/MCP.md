@@ -70,7 +70,7 @@ AstraDesk 提供本机 stdio MCP 服务。客户端每次拉起 `AstraDesk.exe m
 
 `astradesk_elements` 传入 `{"includeActions":true}` 可查看每个控件支持的操作。`depthLimitReached=true` 表示扫描到达深度上限，下面可能还有控件。旧版可逐项比较 `depth` 和 `maxDepth`。即使只找到一个同名按钮，遇到深度或数量限制也应先增大扫描范围，最多 300 个节点、深度 10。遇到 `partial` 或 `timedOut` 时，无法确认匹配是否唯一。
 
-`astradesk_element_action` 还需精确的 `name` 或 `automationId`，可加 `kind` 消除同名歧义。操作前若检测到深度上限外还有可访问的子控件，程序会拒绝对单个匹配项执行操作，返回 `incomplete_tree`。跨多次调用检查控件时需复核 `daemonPid`、`sessionId`、`hostPid` 和 `disconnectCount`，任一变化都应丢弃旧结果。
+`astradesk_element_action` 还需精确的 `name` 或 `automationId`，可加 `kind` 消除同名歧义。操作前若检测到深度上限外还有可访问的子控件，程序会拒绝对单个匹配项执行操作，返回 `incomplete_tree`。参见[两个“保存”按钮的复现案例](CONTROL-SELECTION.md)。跨多次调用检查控件时需复核 `daemonPid`、`sessionId`、`hostPid` 和 `disconnectCount`，任一变化都应丢弃旧结果。
 
 - 按钮、勾选、列表、键盘焦点、树状结构分别用 `invoke`、`toggle`、`select`、`focus`、`expand` 和 `collapse`。
 - `{"action":"set_value","value":"预览标题"}` 写入文本，空串清空。不得写入口令。`{"action":"set_range","number":35}` 适用于带范围的控件，先查看范围限制。
