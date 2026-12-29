@@ -1,6 +1,6 @@
 ---
 name: astradesk-inspect
-description: Check a running Windows app in an AstraDesk child session through MCP. Use for read-only questions about the connection, foreground window, or whether a named control is present, enabled, or focused.
+description: Inspects a Windows app in an AstraDesk child session through MCP. Answers read-only questions about the connection, the foreground window, or whether a named control is present, enabled, or focused.
 ---
 
 # Inspect a Windows app with AstraDesk
