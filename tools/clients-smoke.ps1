@@ -179,6 +179,13 @@ function Test-CodexConnection($Client, [string[]]$Expected) {
         Assert-Astra (!$status.isError -and $s.channel -eq $channel -and $s.stateDir -eq $state -and
             $s.daemonPid -eq $instance.Process.Id -and $s.daemonRunning -and $s.state -eq 'stopped' -and
             !$s.hostPid -and !$s.seatReady -and !$s.lease.held) 'Codex could not read test daemon status'
+        if ($Expected) {
+            # A missing field is also falsey. The inspection skill needs the
+            # actual counters and identities to detect stale observations.
+            foreach ($field in 'sessionId','hostPid','disconnectCount') {
+                Assert-Astra ($s.$field -is [long] -and $s.$field -eq 0) "Missing or invalid stopped-state $field"
+            }
+        }
         if (!$watch) { break }
         [pscustomobject]@{
             time=[DateTimeOffset]::Now.ToString('o'); index=$iteration; codexPid=$Client.Id
