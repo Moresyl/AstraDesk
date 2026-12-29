@@ -1,0 +1,62 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "AstraDesk 如何保证只打开一个主窗口",
+    "locale": "zh-CN",
+    "output": "single-instance.html",
+    "quality_profile": "showcase",
+    "legend": {
+      "entries": {
+        "frontend": {
+          "label": "窗口"
+        },
+        "backend": {
+          "label": "启动判断"
+        },
+        "messagebus": {
+          "label": "进程通知"
+        }
+      }
+    }
+  },
+  "lanes": [
+    { "id": "app", "label": "启动检查" },
+    { "id": "again", "label": "重复打开" }
+  ],
+  "mainPath": [
+    "open",
+    "channel",
+    "dir",
+    "own"
+  ],
+  "nodes": [
+    { "id": "open", "lane": "app", "col": 0, "type": "frontend", "icon": "start", "label": "打开程序", "sublabel": "快捷方式或自启" },
+    { "id": "channel", "lane": "app", "col": 1, "type": "backend", "icon": "lock", "label": "检查通道", "sublabel": "申请命名互斥量" },
+    { "id": "dir", "lane": "app", "col": 2, "type": "backend", "icon": "database", "label": "检查配置目录", "sublabel": "卷号和目录 ID" },
+    { "id": "own", "lane": "app", "col": 3, "type": "frontend", "icon": "frontend", "label": "创建主窗口", "sublabel": "两项均可用" },
+    { "id": "mode", "lane": "again", "col": 1, "type": "backend", "icon": "decision", "label": "检查启动方式", "sublabel": "已有主进程" },
+    { "id": "wake", "lane": "again", "col": 2, "type": "messagebus", "icon": "messagebus", "label": "请求显示", "sublabel": "发信号后退出" },
+    { "id": "show", "lane": "again", "col": 3, "type": "frontend", "icon": "eye", "label": "显示原窗口", "sublabel": "原桌面不变" },
+    { "id": "quiet", "lane": "again", "col": 0, "type": "backend", "icon": "stop", "label": "新进程退出", "sublabel": "窗口保持原状" }
+  ],
+  "edges": [
+    { "id": "open-channel", "from": "open", "to": "channel", "label": "启动", "variant": "emphasis" },
+    { "id": "channel-dir", "from": "channel", "to": "dir", "variant": "emphasis" },
+    { "id": "dir-own", "from": "dir", "to": "own", "variant": "emphasis" },
+    { "id": "channel-mode", "from": "channel", "to": "mode", "label": "通道已用", "role": "branch" },
+    { "id": "dir-mode", "from": "dir", "to": "mode", "label": "目录已用", "role": "branch" },
+    { "id": "mode-wake", "from": "mode", "to": "wake", "label": "普通打开", "role": "branch" },
+    { "id": "wake-show", "from": "wake", "to": "show", "label": "收到信号", "role": "branch" },
+    { "id": "mode-quiet", "from": "mode", "to": "quiet", "label": "静默启动", "role": "branch" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "怎样确认只有一个主进程",
+      "items": [
+        "再次打开前后对比 status 输出的 daemonPid。子桌面宿主、MCP 和命令行可以各有进程。"
+      ]
+    }
+  ]
+}
