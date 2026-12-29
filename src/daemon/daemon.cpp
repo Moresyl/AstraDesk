@@ -63,6 +63,24 @@ Json OpJson(const char* op) {
     return j;
 }
 
+// A junction, short name or trailing slash can point to the same settings.
+// Use the target directory's identity, without putting its path in a kernel name.
+std::wstring ProfileSignalName() {
+    std::filesystem::path path(Paths::StateDir());
+    if (path.has_relative_path() && !path.has_filename()) path = path.parent_path();
+    UniqueHandle dir(CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES,
+                                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr));
+    if (!dir) return {};
+    FILE_ID_INFO id{};
+    if (!GetFileInformationByHandleEx(dir.get(), FileIdInfo, &id, sizeof(id))) return {};
+    uint64_t halves[2]{};
+    static_assert(sizeof(halves) == sizeof(id.FileId.Identifier));
+    std::memcpy(halves, id.FileId.Identifier, sizeof(halves));
+    return std::format(L"Local\\AstraDesk.Profile.{:016x}.{:016x}{:016x}",
+                       id.VolumeSerialNumber, halves[0], halves[1]);
+}
+
 // Dispatches queued messages briefly; used only while the viewer finishes an
 // intentional Disconnect() so the control can process its own state change.
 void PumpBriefly(int ms) {
@@ -189,9 +207,29 @@ int Daemon::Run(HINSTANCE instance) {
         return 2;
     }
     ScopeExit releaseMutex([&] {
+        activateProfile_.Reset();
         activateWindow_.Reset();
         ReleaseMutex(mutex.get());
     });
+    // The channel protects the pipe. The named auto-reset event also claims
+    // the directory, so two distinct channels cannot write the same profile.
+    const auto profileName = ProfileSignalName();
+    if (!profileName.empty()) {
+        UniqueHandle profile(CreateEventExW(nullptr, profileName.c_str(), 0, EVENT_MODIFY_STATE | SYNCHRONIZE));
+        const auto error = GetLastError();
+        if (!profile) {
+            log::Error("daemon: cannot claim the settings directory: {}", WinErrorUtf8(error));
+            return 1;
+        }
+        if (error == ERROR_ALREADY_EXISTS) {
+            if (options_.hidden || options_.minimized) return 0;
+            return SetEvent(profile.get()) ? 0 : 2;
+        }
+        activateProfile_ = std::move(profile);
+    } else if (isolated) {
+        log::Error("daemon: cannot verify an independent settings directory");
+        return 1;
+    }
     activateWindow_.Reset(CreateEventW(nullptr, FALSE, FALSE, activation.c_str()));
     if (!activateWindow_) log::Warn("daemon: window activation event unavailable, using control pipe");
 
@@ -1613,7 +1651,8 @@ void Daemon::TickUpdates(uint64_t now) {
 
 void Daemon::OnTick() {
     if (shuttingDown_) return;
-    if (activateWindow_ && ui_ && WaitForSingleObject(activateWindow_.get(), 0) == WAIT_OBJECT_0)
+    if (ui_ && ((activateWindow_ && WaitForSingleObject(activateWindow_.get(), 0) == WAIT_OBJECT_0) ||
+                (activateProfile_ && WaitForSingleObject(activateProfile_.get(), 0) == WAIT_OBJECT_0)))
         ui_->Show();
     const auto now = NowMs();
     if (stopInProgress_) {

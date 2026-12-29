@@ -51,11 +51,34 @@ try {
             Assert-Astra ($child.WaitForExit(5000) -and !$child.ExitCode) "Duplicate $($child.Id) did not exit normally"
         }
     }
+    # A second channel does not make a shared settings directory independent.
+    # Use a trailing separator so comparing command-line strings isn't sufficient.
+    $other = 'qa' + [guid]::NewGuid().ToString('N').Substring(0, 14)
+    $repeat = Start-Process -FilePath $copy -ArgumentList "--channel $other --hidden --state-dir ""$dir/""" -WindowStyle Hidden -PassThru
+    try {
+        if (!$repeat.WaitForExit(5000)) {
+            $duplicate = [pscustomobject]@{ Exe=$copy; Channel=$other; StateDir=$dir; Process=$repeat }
+            $status = Get-AstraResult $duplicate @{op='status'}
+            Assert-Astra ($status.daemonPid -eq $repeat.Id -and $status.channel -eq $other -and
+                [IO.Path]::TrimEndingDirectorySeparator($status.stateDir) -eq $dir -and
+                !$status.sessionId -and $status.state -eq 'stopped') 'Unexpected owner of the alternate test channel'
+            $duplicate.StateDir = $status.stateDir
+            Stop-AstraTestInstance $duplicate
+            throw 'Two daemons opened the same profile on different channels'
+        }
+        Assert-Astra (!$repeat.ExitCode) 'Duplicate using a shared directory did not exit normally'
+    } finally {
+        $repeat.Dispose()
+    }
     $s2 = Get-AstraResult $instance @{op='status'}
     Assert-Astra (!$s2.windowVisible -and !$s2.sessionId -and $s2.state -eq 'stopped' -and
         $s2.daemonPid -eq $s.daemonPid) 'A duplicate changed the primary window or session'
-    'PASS foreground signal, silent repeats and 12 simultaneous launches from two paths'
 } finally {
     if ($instance.Process) { Stop-AstraTestInstance $instance }
     foreach ($child in $children) { $child.Dispose() }
 }
+
+# Neither the channel nor the directory claim should outlive the owner.
+$next = Start-AstraTestDaemon $copy $channel $dir
+try { Stop-AstraTestInstance $next } finally { $next.Process.Dispose() }
+'PASS foreground signal, silent repeats, 12 simultaneous launches from two paths, shared-directory exclusion and restart'

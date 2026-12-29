@@ -175,6 +175,7 @@ private:
     // ---- state ----
     DaemonOptions options_;
     UniqueHandle activateWindow_;
+    UniqueHandle activateProfile_;
     Settings settings_;
     std::string channel_;
     std::wstring logPath_;
