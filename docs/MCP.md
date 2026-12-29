@@ -35,6 +35,8 @@ AstraDesk 提供本机 stdio MCP 服务。客户端每次拉起 `AstraDesk.exe m
 
 合并到相应客户端的配置后重新加载，先测试 `astradesk_status`。`daemonRunning=false` 说明服务尚未连接到 AstraDesk 守护进程。启动相同路径、通道、状态目录的查看器。更换安装位置后重新生成配置。客户端版本、实际联通检查见[验证记录](VERIFICATION.md)。
 
+若客户端能列出工具，调用时却返回 `wrong_peer`，请从当前主窗口重新复制配置，再重连该客户端。另一份程序即使版本相同，也不能用来控制原进程。无需停止桌面。多个 MCP 客户端会各自启动通信进程，查询到相同的 `daemonPid` 表示共用同一主进程。参见 [Zero 的检查示例](STATUS-CLIENTS.md#zero)。
+
 ### 权限与协作
 
 - 只想检查窗口和控件时，可用[只读检查技能](../skills/astradesk-inspect/SKILL.md)。运行 `AstraDesk.exe mcp-config codex --read-only --only astradesk_status,astradesk_windows,astradesk_elements` 生成专用配置。Claude Code 用户把 `codex` 换成 `claude`。这个连接不提供截图和输入工具。

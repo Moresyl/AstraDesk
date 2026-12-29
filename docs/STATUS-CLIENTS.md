@@ -42,6 +42,22 @@ priority = 200
 
 Gemini CLI 0.74.1 在发给模型的请求中使用 `mcp_astradesk_astradesk_status`。策略的 `toolName` 和 [`includeTools`](https://geminicli.com/docs/tools/mcp-server/) 都用短名 `astradesk_status`。若显示已连接但非交互任务找不到工具，分别检查服务端的 `--only`、客户端的 `includeTools` 和用户策略。
 
+## Zero
+
+在运行主窗口的程序目录打开 PowerShell。先用 `zero mcp list` 确认 `astra-status` 没有被其他服务占用。
+
+```powershell
+$bin = (Resolve-Path .\AstraDesk.exe).Path
+zero mcp add astra-status -- $bin mcp --read-only --only astradesk_status
+if ($LASTEXITCODE) { throw 'Could not register server' }
+$check = zero mcp check astra-status --json | ConvertFrom-Json
+$check.status
+$check.toolCount
+$check.tools.name
+```
+
+Zero 0.15.1 返回 `ok`、`1` 和 `mcp_astra_status_astradesk_status`。这一步只检查工具发现。要确认主进程，请调用这个工具并核对 `daemonPid`。不再需要时运行 `zero mcp remove astra-status`，主窗口和桌面会保留。
+
 ## AgentScope
 
 把 [agentscope_status.py](agentscope_status.py) 保存到本地。在已安装 `agentscope==2.0.13` 的 Python 环境中，将最后一个参数换成本机程序路径。
