@@ -18,6 +18,8 @@
 
 </div>
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-moresyl-astradesk-00cd6c14/badge.svg)](https://www.tensorblock.co/mcp/servers/github-moresyl-astradesk-00cd6c14)
+
 ## 开始使用
 
 1. 安装后打开 **AstraDesk**，在「环境检查」确认系统支持 Windows 子会话，点击「启动桌面」。
