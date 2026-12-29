@@ -298,7 +298,10 @@ try {
     $prefix = @('--channel',$channel,'--state-dir',$state,'mcp-config')
     $readOnly = Invoke-IsolatedClient $exePath ($prefix + @('claude','--read-only')) | ConvertFrom-Json
     Assert-Astra ($readOnly.mcpServers.astradesk.args[-1] -eq '--read-only') 'Read-only mode lost in client configuration'
-    $only = 'astradesk_status,astradesk_elements,astradesk_pixels'
+    # Exercise the exact tool scope published in the optional inspection skill.
+    $only = 'astradesk_status,astradesk_windows,astradesk_elements'
+    $skill = Get-Content -LiteralPath "$PSScriptRoot\..\skills\astradesk-inspect\SKILL.md"
+    Assert-Astra ($skill -ccontains "mcp --read-only --only $only") 'Inspection skill and client scope differ'
     $mini = Invoke-IsolatedClient $exePath ($prefix + @('claude','--only',$only)) | ConvertFrom-Json
     $limited = $mini.mcpServers.astradesk.args
     Assert-Astra ($limited -contains '--only' -and $limited -contains $only -and $limited -contains '--read-only' -and
@@ -334,6 +337,12 @@ try {
         $log = Get-Content -LiteralPath "$state\astradesk.log" -ErrorAction SilentlyContinue | Select-String "mcp: serving on stdio .*$channel, agent claude"
         Assert-Astra ($log -and $status -match '(?i)\bconnected\b') 'Claude MCP health check did not connect'
         "PASS $version connected to AstraDesk over stdio"
+        $inspect = Invoke-IsolatedClient $exePath ($prefix + @('claude','--read-only','--only',$only))
+        Set-Content -LiteralPath "$dir\CLAUDE_CONFIG_DIR\.claude.json" -Value $inspect -Encoding utf8
+        $status = Invoke-IsolatedClient $claude.Source @('--bare','mcp','get','astradesk')
+        Assert-Astra ($status.Contains($channel) -and $status.Contains($exePath) -and $status.Contains($only) -and
+            $status.Contains('--read-only') -and $status -match '(?i)\bconnected\b') 'Claude inspection profile did not connect'
+        "PASS $version connected with the read-only inspection skill configuration"
         if ($ClaudeTurn) {
             $scoped = Invoke-IsolatedClient $exePath ($prefix + @('claude','--only','astradesk_status'))
             $fixture = Join-Path $dir 'read-only.json'

@@ -25,6 +25,7 @@ try {
 ## 隔离回归
 
 - `tools/single-instance.ps1` 用两个文件路径同时启动 12 次，检查只剩一个主进程。另用测试信号检查普通启动会唤回窗口，隐藏和最小化启动不抢焦点。
+- `tools/clients-smoke.ps1 -NativeClients -ClaudeTurn` 用临时配置验证本机 Codex 和 Claude Code 能否加载[只读检查技能](../skills/astradesk-inspect/SKILL.md)的三工具连接。另用仅开放状态查询的配置和本地模拟回复验证 Claude Code 的工具调用。测试不需要账户或运行中的子会话。
 - `selftest` 用模拟时钟回放慢注销、请求被拒、身份变化和重复点击，再用模拟查看器检查断开与收尾消息迟到。无目标会话时，还会执行两轮真实后台停止任务，验证进度、重复请求、启动取消和退出时的等待。它不会注销 Windows 会话。
 - `tools/package.ps1` 构建时调用 `tools/verify-package.ps1`，检查安装位置、快捷方式和静默升级的 MSI 计划。请在空闲测试机另行验收实际安装、回滚和卸载。
 - `tools/compare-bench.ps1 -Before .\old\AstraDesk.exe -Exe .\build\bin\AstraDesk.exe` 交替测量管道、JSON 和模拟画面的延迟。不要把合成图像结果当作真实桌面帧率。
