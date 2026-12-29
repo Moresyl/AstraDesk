@@ -20,6 +20,28 @@
 | `state=stopped` | 主进程在线，独立桌面未启动 |
 | `desktopAvailable=true` 且 `seatDesktop=interactive` | 当前可交互。这份只读配置仍然只能查询状态 |
 
+## Gemini CLI
+
+在 AstraDesk 程序目录生成只提供状态查询的配置。
+
+```powershell
+.\AstraDesk.exe mcp-config gemini --read-only --only astradesk_status
+```
+
+检查程序路径，将输出中的 `mcpServers.astradesk` 合并到可信项目的 `.gemini/settings.json`。保留其他服务器。运行 `gemini mcp list` 查看连接。交互时可逐次批准查询。
+
+若要让非交互任务自动查询，先确认其他项目不会使用相同的服务名。下面的[用户级策略](https://geminicli.com/docs/reference/policy-engine/#special-syntax-for-mcp-tools)会匹配所有项目中同名服务和工具。状态可能含用户名、进程号和本地路径，只在信任服务及模型时启用。将规则保存至用户目录下的 `.gemini/policies/astradesk.toml`。
+
+```toml
+[[rule]]
+mcpName = "astradesk"
+toolName = "astradesk_status"
+decision = "allow"
+priority = 200
+```
+
+Gemini CLI 0.74.1 在发给模型的请求中使用 `mcp_astradesk_astradesk_status`。策略的 `toolName` 和 [`includeTools`](https://geminicli.com/docs/tools/mcp-server/) 都用短名 `astradesk_status`。若显示已连接但非交互任务找不到工具，分别检查服务端的 `--only`、客户端的 `includeTools` 和用户策略。
+
 ## AgentScope
 
 把 [agentscope_status.py](agentscope_status.py) 保存到本地。在已安装 `agentscope==2.0.13` 的 Python 环境中，将最后一个参数换成本机程序路径。
