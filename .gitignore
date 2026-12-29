@@ -1,0 +1,32 @@
+# Build output
+build/
+out/
+*.obj
+*.pdb
+*.ilk
+*.exe
+*.dll
+*.exp
+*.lib
+*.log
+*.tmp
+
+# IDE
+.vs/
+.vscode/
+*.user
+
+# Local state / screenshots
+state/
+shots/
+*.png.tmp
+
+# Scratch
+tools/probe/*.obj
+tools/probe/*.exe
+
+.firecrawl/
+*.wixpdb
+*.msi
+*.pfx
+*.key

@@ -1,0 +1,35 @@
+# 构建与测试
+
+需要 Windows x64、Visual Studio 2022 的 C++ 桌面工具、Windows SDK、CMake 和 Ninja。脚本通过 `vswhere` 查找工具链，也可以设置 `BUILD_TOOLS`。在仓库根目录用 PowerShell 7.2 或更新版本运行。
+
+```powershell
+.\tools\build.cmd Release -DASTRADESK_WERROR=ON
+.\build\bin\AstraDesk.exe --channel qacheck --state-dir "$PWD\build\qa" selftest --json | ConvertFrom-Json
+ctest --test-dir build --output-on-failure
+```
+
+`ctest` 需要放在 PATH 中，也可以使用 Visual Studio 的开发者终端。测试在独立通道运行。测试 UI 时，附加 `--ui-only --preview` 可将中英文画面写入指定的状态目录。README 截图来自同一套 Direct2D 绘制代码，使用示例状态。
+
+## AddressSanitizer
+
+```powershell
+$env:ASTRADESK_BUILD_DIR = "$PWD\build\asan"
+try {
+    .\tools\build.cmd Debug -DASTRADESK_ASAN=ON -DASTRADESK_WERROR=ON
+    ctest --test-dir build/asan --output-on-failure
+} finally {
+    Remove-Item Env:ASTRADESK_BUILD_DIR
+}
+```
+
+## 验证范围
+
+| 项目 | 验证方式 |
+| --- | --- |
+| Release 与 ASan | 两种构建分别运行 8 组 CTest。覆盖自检、启动、管道、MCP、客户端配置、函数调用及租约到期。 |
+| 窗口 | 检查明暗主题、两种语言、不同 DPI、侧栏切换、接管与确认框。测试实例失焦、最小化和还原后，任务栏保留窗口。 |
+| 更新 | 用独立安装目录、测试密钥和本地清单，从测试版 0.4.99 升级到 0.5.0。持有租约时暂缓重启，释放后自动安装，保留隐藏状态与设置。覆盖缓存损坏、签名篡改、启动前替换、失败重试保护和卸载。 |
+| 客户端 | 配置生成和协议测试覆盖全部内置模板。各客户端版本和模型实际执行行为可能不同。 |
+| 锁屏 | 离线测试覆盖锁定与重连状态。真实锁屏期间子桌面画面、输入和后台任务须按[锁屏验收](LOCK-CHECK.md)独立验证。 |
+
+`tools/live-smoke.ps1` 等真机测试需空闲的测试环境。请先阅读脚本说明，避免在正在工作的桌面上启动或停止子会话。

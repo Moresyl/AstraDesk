@@ -1,0 +1,2 @@
+#include "AstraDesk.rc"
+200 RCDATA "@CMAKE_CURRENT_BINARY_DIR@/AstraDesk.msi"

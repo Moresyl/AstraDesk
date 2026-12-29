@@ -1,0 +1,35 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="AstraDesk" Manufacturer="Moresyl" Version="$(Version)"
+           UpgradeCode="47457C41-4AE2-4693-A852-2171D5E96F93"
+           Scope="perUser" InstallerVersion="500" Compressed="yes">
+    <MajorUpgrade Schedule="afterInstallInitialize" DowngradeErrorMessage="A newer version of AstraDesk is installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
+    <Property Id="REBOOT" Value="ReallySuppress" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Icon Id="AstraDesk.ico" SourceFile="$(Icon)" />
+    <Property Id="ARPPRODUCTICON" Value="AstraDesk.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/Moresyl/AstraDesk" />
+    <StandardDirectory Id="DesktopFolder" />
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsDir" Name="Programs">
+        <Directory Id="VendorDir" Name="AstraDesk">
+          <Directory Id="INSTALLFOLDER" Name="app">
+            <Component Id="App" Guid="340F1970-A2B7-47AF-8855-DF3147C1EE23" Bitness="always64">
+              <File Id="AppExe" Source="$(Exe)" />
+              <Shortcut Id="Desktop" Directory="DesktopFolder" Name="AstraDesk" Target="[#AppExe]" WorkingDirectory="INSTALLFOLDER" />
+              <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="AstraDesk" Target="[#AppExe]" WorkingDirectory="INSTALLFOLDER" />
+              <RegistryValue Root="HKCU" Key="Software\Moresyl\AstraDesk" Name="InstallDir" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+              <RemoveFolder Id="RemoveApp" On="uninstall" />
+              <RemoveFolder Id="RemoveVendor" Directory="VendorDir" On="uninstall" />
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <Feature Id="DesktopApp" Title="AstraDesk" Level="1">
+      <ComponentRef Id="App" />
+    </Feature>
+  </Package>
+</Wix>
