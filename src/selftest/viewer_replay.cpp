@@ -12,6 +12,8 @@ class ViewerDouble final : public IDispatch {
 public:
     int connection = 1;
     int mutations = 0;
+    int extended = 0;
+    int extendedReads = 0;
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** out) override {
         if (!out) return E_POINTER;
         *out = nullptr;
@@ -28,6 +30,7 @@ public:
         if (count != 1 || !names || !id || !names[0]) return E_INVALIDARG;
         const std::wstring_view name(names[0]);
         if (name == L"Connected") *id = 1;
+        else if (name == L"ExtendedDisconnectReason") *id = 3;
         else if (name == L"Connect" || name == L"Disconnect" || name == L"Server") *id = 2;
         else return DISP_E_UNKNOWNNAME;
         return S_OK;
@@ -35,6 +38,18 @@ public:
     HRESULT STDMETHODCALLTYPE Invoke(DISPID id, REFIID, LCID, WORD flags, DISPPARAMS*, VARIANT* out,
                                      EXCEPINFO*, UINT*) override {
         if (id == 2) { ++mutations; return E_UNEXPECTED; }
+        if (id == 3 && flags == DISPATCH_PROPERTYGET && out) {
+            ++extendedReads;
+            if (extended == -1) return E_FAIL;
+            if (extended == -2) {
+                out->vt = VT_R8;
+                out->dblVal = 17.0;
+            } else {
+                out->vt = VT_I4;
+                out->lVal = extended;
+            }
+            return S_OK;
+        }
         if (id != 1 || flags != DISPATCH_PROPERTYGET || !out) return E_INVALIDARG;
         if (connection == -1) return E_FAIL;
         if (connection == -2) return S_OK;  // VT_EMPTY
@@ -130,6 +145,63 @@ std::vector<std::string> ViewerReplay::Run() {
     d.OnHostLock(false);
     check(!d.control_ && d.sessionId_ == 42 && d.hostPid_ == 101 && !d.reconnectCount_ && !control.mutations,
           "no COM teardown, reconnection or takeover without proof of identity");
+
+    VARIANT reason{};
+    reason.vt = VT_I4;
+    reason.lVal = 3;
+    DISPPARAMS loss{&reason, nullptr, 1, 0};
+    auto drop = [&](int extended) {
+        control.extended = extended;
+        d.viewer_.HandleEvent(4, &loss, nullptr);
+    };
+    for (int other : {0, 16, -1, -2}) drop(other);
+    d.ignoreDisconnect_ = true;
+    drop(17);
+    d.ignoreDisconnect_ = false;
+    d.stopRequested_ = true;
+    drop(17);
+    d.stopRequested_ = false;
+    check(!d.PreferCompatibleGraphics() && d.lastExtendedDisconnectReason_ == 0,
+          "ordinary, malformed and intentional disconnects leave graphics alone");
+    d.settings_.viewer.graphicsCompatibility = true;
+    check(d.PreferCompatibleGraphics(), "explicit graphics preference applies before a driver failure");
+    d.settings_.viewer.graphicsCompatibility = false;
+    const int reads = control.extendedReads;
+    drop(17);
+    d.RecoverViewer(true, false, true, false);
+    const auto status = d.StatusJson();
+    const auto* viewer = status.find("viewer");
+    check(d.PreferCompatibleGraphics() && !d.settings_.viewer.graphicsCompatibility && control.extendedReads == reads + 1 &&
+              viewer && viewer->intVal("lastExtendedDisconnectReason") == 17 && viewer->str("graphicsRequest") == "default" &&
+              !d.reconnectCount_ && !control.mutations,
+          "driver failure arms a seat-local fallback and still waits for verified ownership");
+    // The fake fails the first Server write. Inspect the options handed to
+    // Connect without creating a real control or starting an RDP connection.
+    d.liveDisplay_ = {2560, 1440, 125};
+    d.liveDisplayValid_ = true;
+    d.RecoverViewer(true, true, true, false);
+    const auto& opt = d.viewer_.options_;
+    const auto retried = d.StatusJson();
+    const auto* request = retried.find("viewer");
+    check(control.mutations == 1 && d.reconnectCount_ == 1 && opt.graphicsCompatibility &&
+              opt.width == 2560 && opt.height == 1440 && opt.scaleFactor == 125 &&
+              request && request->str("graphicsRequest") == "compatible" && !d.control_,
+          "verified retry requests compatible graphics and preserves the selected display");
+    d.RecoverViewer(true, true, true, false);
+    check(control.mutations == 2 && !opt.graphicsCompatibility && !d.PreferCompatibleGraphics(),
+          "failed compatibility negotiation can return to default graphics");
+    drop(17);
+    d.RecoverViewer(true, true, true, false);
+    control.connection = 1;
+    emit(3);
+    sample();
+    d.RecoverViewer(true, true, false, false);
+    check(available() && d.PreferCompatibleGraphics(), "retain compatible graphics after verified recovery");
+    control.connection = 0;
+    drop(0);
+    d.RecoverViewer(true, true, true, false);
+    check(opt.graphicsCompatibility && !d.settings_.viewer.graphicsCompatibility,
+          "successful fallback survives another loss without changing saved preferences");
     return failures;
 }
 

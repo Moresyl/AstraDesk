@@ -80,6 +80,10 @@ private:
     void SetState(const std::string& state, const std::string& message);
     void EnsureViewerOnUi();
     bool ConnectViewerOnUi(const DisplaySpec& spec, bool prompt, bool reconnect);
+    enum class GraphicsFallback { Off, Requested, Trying };
+    bool PreferCompatibleGraphics() const {
+        return graphicsFallback_ != GraphicsFallback::Off || settings_.viewer.graphicsCompatibility;
+    }
     void DisconnectViewerOnUi();
     void ApplyViewerBoundsOnUi();
     void UpdateViewerVisibilityOnUi();
@@ -194,6 +198,9 @@ private:
     std::string guardInstalled_;
     std::string trayHintShown_;
     std::atomic<int> viewerState_{0};
+    GraphicsFallback graphicsFallback_ = GraphicsFallback::Off;  // UI thread, scoped to this seat
+    std::atomic<bool> compatibleGraphicsRequested_{false};
+    std::atomic<int> lastExtendedDisconnectReason_{0};
     std::atomic<bool> ignoreDisconnect_{false};
     uint64_t lastAppProbeMs_ = 0;  // guarded by mu_
     Json apps_ = Json::object();  // id -> presence and running flags, guarded by mu_

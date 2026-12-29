@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(AstraDesk VERSION 0.5.0 LANGUAGES CXX RC)
+project(AstraDesk VERSION 0.5.1 LANGUAGES CXX RC)
 
 if(NOT MSVC)
     message(FATAL_ERROR "AstraDesk is built with MSVC (Visual Studio 2022 Build Tools, C++20) only.")

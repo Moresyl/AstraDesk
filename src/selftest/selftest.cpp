@@ -875,6 +875,7 @@ void TestSettings(TestCase& out) {
     a.viewer.windowsKeys = false;
     a.viewer.clipboard = true;
     a.viewer.audio = true;
+    a.viewer.graphicsCompatibility = true;
     a.viewer.showWindow = false;
     a.viewer.animations = false;
     a.viewer.autoUpdate = false;
@@ -892,11 +893,13 @@ void TestSettings(TestCase& out) {
     s.Equal(b.viewer.windowsKeys, false, "windowsKeys");
     s.Equal(b.viewer.clipboard, true, "clipboard");
     s.Equal(b.viewer.audio, true, "audio");
+    s.Equal(b.viewer.graphicsCompatibility, true, "compatible graphics");
     s.Equal(b.viewer.showWindow, false, "showWindow");
     s.Check(a.viewer == b.viewer, "viewer preferences survive a config round trip");
     const Settings defaults = Settings::FromJson(Json::object());
     s.Check(defaults.viewer == ViewerPreferences{} && defaults.viewer.autoUpdate && defaults.viewer.animations && defaults.viewer.notifyOnHide &&
-            !defaults.viewer.compactSidebar && !defaults.viewer.clipboard && !defaults.viewer.audio,
+            !defaults.viewer.compactSidebar && !defaults.viewer.clipboard && !defaults.viewer.audio &&
+            !defaults.viewer.graphicsCompatibility,
             "old configs keep the expanded sidebar and private redirection defaults");
     s.Equal(defaults.width, 1920, "default width");
     s.Equal(defaults.channel, std::string("main"), "default channel");

@@ -9,6 +9,8 @@ namespace astra::selftest { struct ViewerReplay; }
 
 namespace astra::rdp {
 
+inline constexpr int kDisplayDriverFailure = 17;  // ExtendedDisconnectReason, not the event DISPID
+
 /// How a seat should be created. Kept for reconnects; a display change replaces size/scale.
 struct ViewerOptions {
     int width = 1280;
@@ -17,6 +19,7 @@ struct ViewerOptions {
     bool audio = false;
     bool shareClipboard = false;
     bool captureWindowsKeys = false;
+    bool graphicsCompatibility = false;
     std::optional<int> scaleFactor;
     bool promptForCredentials = false;
 };
@@ -71,8 +74,9 @@ public:
     /// Requests a new display size through Remote Desktop's display-control channel.
     bool UpdateDisplay(int width, int height, int scale, std::string* error = nullptr);
 
-    /// Localized, human-readable explanation of a disconnect (reason, extended reason).
-    std::string DescribeDisconnect(int reason) const;
+    /// Read the numeric reason once, before the next Connect can clear it.
+    int ExtendedDisconnectReason() const;
+    std::string DescribeDisconnect(int reason, int extended) const;
 
     void SetCallbacks(ViewerCallbacks callbacks);
     int LastDisconnectReason() const { return lastReason_; }

@@ -44,6 +44,7 @@ ready / detached → stopping → stopped
 
 - AstraDesk 向 RDP 控件请求 15 秒保活，控件拒绝时再请求 60 秒。约每秒轮询一次连接状态，约每 3 秒检查席位心跳。连接状态读取失败时保留连接，暂停报告桌面可用。
 - 优先让 Windows 自动恢复。控件确认空闲且原宿主身份核验通过时，AstraDesk 静默重试，等待从 1 秒逐步增加至 15 秒，次数不限。单次观察 20 秒后仍在连接的控件继续由 Windows 管理。恢复后核对原进程、会话和新心跳，弃用跨连接的旧样本。
+- 意外断开时读取一次控件的 `ExtendedDisconnectReason`。仅当已跟踪的桌面收到扩展码 17 时，自动为下次连接请求兼容显示。通过 [IMsRdpExtendedSettings](https://learn.microsoft.com/en-us/windows/win32/termserv/imsrdpextendedsettings-property) 设置 `EnableFrameBufferRedirection=true` 和 `EnableHardwareMode=false`。若未恢复到 `ready` 就需要再次连接，自动尝试会退回默认方式。手动开启 `graphicsCompatibility` 时则始终优先请求兼容显示。`viewer.graphicsRequest` 记录请求值，Windows 最终采用的图形路径可能不同。
 - `disconnectCount` 统计当前守护进程检测到的意外断线，同一次中断收到重复事件只算一次。`disconnectedMs` 是当前处于 `detached` 的时长。`reconnectCount` 只记录 AstraDesk 实际发起的重连。判断是否中断时还须核对守护进程、宿主 PID 和会话号。
 - 心跳连续丢失 15 秒后，只有确认原宿主进程已退出、查看器仍登录且 WTS 仍指向原子会话，才尝试在原桌面重新启动宿主。桌面程序可以继续运行。宿主进程内的作业状态和缓冲区可能丢失。
 - `display.set` 仅请求实时更新并在席位内复测。失败返回 `display_not_applied` 和测量信息，不会拆除查看器。临时调整用 `persist=false`，还原用 `reset=true`。不支持实时修改时可在下次启动前指定尺寸。

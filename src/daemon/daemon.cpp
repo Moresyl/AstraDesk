@@ -220,6 +220,8 @@ int Daemon::Run(HINSTANCE instance) {
             nextCheck_ = NowMs() + 1500;
             restartRequested_ = false;
         }
+        if (prefs.graphicsCompatibility != settings_.viewer.graphicsCompatibility)
+            graphicsFallback_ = GraphicsFallback::Off;
         settings_.viewer = prefs;
         UpdateUi();
         return true;
@@ -669,6 +671,14 @@ bool Daemon::ConnectViewerOnUi(const DisplaySpec& spec, bool prompt, bool reconn
     ApplyViewerBoundsOnUi();
     UpdateViewerVisibilityOnUi();
 
+    // A second Connect before the previous one reached ready means the
+    // optional fallback failed. Do not get stuck retrying that graphics path.
+    if (graphicsFallback_ == GraphicsFallback::Trying) {
+        graphicsFallback_ = GraphicsFallback::Off;
+        log::Warn("viewer: compatible retry did not restore the desktop, retrying default graphics");
+    } else if (graphicsFallback_ == GraphicsFallback::Requested) {
+        graphicsFallback_ = GraphicsFallback::Trying;
+    }
     rdp::ViewerOptions opt;
     opt.width = std::clamp(spec.width, 640, 8192);
     opt.height = std::clamp(spec.height, 480, 8192);
@@ -676,6 +686,7 @@ bool Daemon::ConnectViewerOnUi(const DisplaySpec& spec, bool prompt, bool reconn
     opt.audio = settings_.viewer.audio;
     opt.shareClipboard = settings_.viewer.clipboard;
     opt.captureWindowsKeys = settings_.viewer.windowsKeys;
+    opt.graphicsCompatibility = PreferCompatibleGraphics();
     opt.scaleFactor = spec.scale;
     opt.promptForCredentials = prompt;
 
@@ -685,8 +696,9 @@ bool Daemon::ConnectViewerOnUi(const DisplaySpec& spec, bool prompt, bool reconn
         promptNext_.store(false);
     }
     viewerState_.store(2);
-    log::Info("viewer: {} {}x{} @ {}% (prompt={})", reconnect ? "reconnecting" : "connecting", spec.width, spec.height,
-              spec.scale, prompt);
+    compatibleGraphicsRequested_ = opt.graphicsCompatibility;
+    log::Info("viewer: {} {}x{} @ {}% (prompt={}, graphicsRequest={})", reconnect ? "reconnecting" : "connecting",
+              spec.width, spec.height, spec.scale, prompt, opt.graphicsCompatibility ? "compatible" : "default");
     std::string err;
     if (!viewer_.Connect(opt, &err)) {
         viewerError_ = err;
@@ -823,18 +835,26 @@ void Daemon::OnViewerLoginComplete() {
 
 void Daemon::OnViewerDisconnected(int reason) {
     viewerState_.store(0);
-    const std::string desc = viewer_.DescribeDisconnect(reason);
+    const int extended = viewer_.ExtendedDisconnectReason();
+    const std::string desc = viewer_.DescribeDisconnect(reason, extended);
     log::Warn("viewer: disconnected ({}): {}", reason, desc);
     if (ignoreDisconnect_.load()) {
         UpdateViewerVisibilityOnUi();
         return;
     }
     if (stopRequested_.load() || stopInProgress_.load()) return;
+    lastExtendedDisconnectReason_ = extended;
     {
         std::lock_guard lock(mu_);
         control_ = false;
     }
     if (SeatReadyNow()) {
+        // Do not reconnect from the COM callback. The normal retry path first
+        // verifies that the session and host PID still belong to this daemon.
+        if (extended == rdp::kDisplayDriverFailure && !PreferCompatibleGraphics()) {
+            graphicsFallback_ = GraphicsFallback::Requested;
+            log::Warn("viewer: display driver failed, requesting compatible graphics on next connection");
+        }
         OnDetached();
     } else if (IsStartingState() && StateSnapshot() != "starting-host") {
         viewerError_ = desc;
@@ -1026,6 +1046,9 @@ bool Daemon::BeginStartOnUi(const DisplaySpec& spec, bool prompt, bool reuseExis
     }
     stopRequested_.store(false);
     slotBlockedStart_ = false;
+    graphicsFallback_ = GraphicsFallback::Off;
+    compatibleGraphicsRequested_ = false;
+    lastExtendedDisconnectReason_ = 0;
     promptNext_.store(prompt);
     promptUsed_ = false;
     viewerError_.clear();
@@ -1593,6 +1616,7 @@ void Daemon::RecoverViewer(bool sampled, bool verified, bool manual, bool prompt
     if (StateSnapshot() != "detached" || stopRequested_ || shuttingDown_) return;
     const int connection = viewer_.ConnectionState();
     if (CanResumeViewer(verified, sampled, connection, viewer_.LoginCompleted())) {
+        if (graphicsFallback_ == GraphicsFallback::Trying) graphicsFallback_ = GraphicsFallback::Requested;
         viewerState_ = 1;
         SetState("ready", "");
         UpdateViewerVisibilityOnUi();
@@ -1741,6 +1765,8 @@ Json Daemon::StatusJson() const {
     j["viewer"] = Json::object();
     j["viewer"]["state"] = vstate;
     j["viewer"]["connected"] = vstate == 1;
+    j["viewer"]["graphicsRequest"] = compatibleGraphicsRequested_.load() ? "compatible" : "default";
+    j["viewer"]["lastExtendedDisconnectReason"] = lastExtendedDisconnectReason_.load();
     j["display"] = SpecJson(cur);
     j["display"]["summary"] = i18n::Fmt("display.summary", cur.width, cur.height, cur.scale);
     j["display"]["live"] = liveValid;

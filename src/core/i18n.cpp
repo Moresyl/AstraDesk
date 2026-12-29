@@ -77,6 +77,7 @@ constexpr Entry kTable[] = {
     {"prefs.keys", "将 Windows 键发送到桌面", "Send Windows key to desktop"},
     {"prefs.clipboard", "共享剪贴板", "Share clipboard"},
     {"prefs.audio", "在本机播放桌面声音", "Play desktop audio locally"},
+    {"prefs.graphics", "优先使用兼容显示", "Prefer compatible graphics"},
     {"prefs.error", "无法保存设置", "Couldn’t save settings"},
     {"nav.theme", "外观", "Appearance"},
     {"nav.checks", "环境检查", "Diagnostics"},

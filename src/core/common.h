@@ -36,8 +36,8 @@
 namespace astra {
 
 inline constexpr wchar_t kAppNameW[] = L"AstraDesk";
-inline constexpr char kVersionA[] = "0.5.0";
-inline constexpr wchar_t kVersionW[] = L"0.5.0";
+inline constexpr char kVersionA[] = "0.5.1";
+inline constexpr wchar_t kVersionW[] = L"0.5.1";
 
 // ---------------------------------------------------------------- strings
 

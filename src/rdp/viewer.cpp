@@ -264,7 +264,7 @@ const char* ExtendedKey(int extended) {
     switch (extended) {
         case 15: return "rdp.ext.15";
         case 16: return "rdp.ext.16";
-        case 17: return "rdp.ext.17";
+        case kDisplayDriverFailure: return "rdp.ext.17";
         case 18: return "rdp.ext.18";
         case 23: return "rdp.ext.23";
         case 24: return "rdp.ext.24";
@@ -514,6 +514,7 @@ bool RdpViewer::Connect(const ViewerOptions& options, std::string* error) {
         return fail(i18n::Tr("rdp.err.extSettings"));
     auto setExt = [&](const wchar_t* name, VARIANT* v) -> HRESULT {
         BSTR n = SysAllocString(name);
+        if (!n) return E_OUTOFMEMORY;
         HRESULT r = ext->SetProperty(n, v);
         SysFreeString(n);
         return r;
@@ -523,7 +524,7 @@ bool RdpViewer::Connect(const ViewerOptions& options, std::string* error) {
         VariantInit(&v);
         v.vt = VT_BOOL;
         v.boolVal = b ? VARIANT_TRUE : VARIANT_FALSE;
-        setExt(name, &v);
+        return setExt(name, &v);
     };
     auto extUI4 = [&](const wchar_t* name, unsigned u) {
         VARIANT v;
@@ -543,7 +544,17 @@ bool RdpViewer::Connect(const ViewerOptions& options, std::string* error) {
         VariantClear(&out);
         if (!enabled) return fail(i18n::Tr("rdp.err.childMode"));
     }
-    extBool(L"EnableHardwareMode", true);
+    // This connection is always local. Ask Windows to share the frame buffer
+    // between sessions and avoid GPU decoding in the viewer after a display
+    // driver failure. Neither property changes how apps in the seat render.
+    // Reset both on reuse. Acceptance does not guarantee negotiation by RDP.
+    const bool compatible = options.graphicsCompatibility;
+    const HRESULT decode = extBool(L"EnableHardwareMode", !compatible);
+    const HRESULT shared = extBool(L"EnableFrameBufferRedirection", compatible);
+    if (FAILED(decode) || FAILED(shared)) {
+        log::Warn("viewer: optional graphics request rejected (hardware=0x{:08x}, sharedFrames=0x{:08x})",
+                  static_cast<unsigned>(decode), static_cast<unsigned>(shared));
+    }
     ConfigureCredentialPrompt(control_.Get(), options.promptForCredentials);
     if (options.scaleFactor.has_value()) {
         // Set on every connection that names a scale, 100% included.
@@ -616,15 +627,21 @@ bool RdpViewer::UpdateDisplay(int width, int height, int scale, std::string* err
     return true;
 }
 
-std::string RdpViewer::DescribeDisconnect(int reason) const {
-    int extended = 0;
+int RdpViewer::ExtendedDisconnectReason() const {
+    if (!control_) return 0;
+    VARIANT v;
+    const HRESULT hr = GetProp(control_.Get(), L"ExtendedDisconnectReason", &v);
+    // Accept only integer reason codes from a successful property read.
+    const bool numeric = v.vt == VT_I4 || v.vt == VT_INT || v.vt == VT_I2 ||
+                         v.vt == VT_UI4 || v.vt == VT_UINT || v.vt == VT_UI2;
+    const int extended = hr == S_OK && numeric ? VariantInt(v) : 0;
+    VariantClear(&v);
+    return extended;
+}
+
+std::string RdpViewer::DescribeDisconnect(int reason, int extended) const {
     if (control_) {
         try {
-            VARIANT v;
-            if (SUCCEEDED(GetProp(control_.Get(), L"ExtendedDisconnectReason", &v))) {
-                extended = VariantInt(v);
-                VariantClear(&v);
-            }
             if (const char* key = ExtendedKey(extended)) return i18n::Fmt("rdp.withExtended", i18n::Tr(key), extended);
             VARIANT args[2];
             VariantInit(&args[0]);

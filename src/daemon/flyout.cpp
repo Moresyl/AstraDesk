@@ -54,6 +54,7 @@ struct Ui::Flyout : std::enable_shared_from_this<Ui::Flyout> {
         {"prefs.showWindow", &ViewerPreferences::showWindow}, {"prefs.notify", &ViewerPreferences::notifyOnHide},
         {"prefs.motion", &ViewerPreferences::animations}, {"prefs.keys", &ViewerPreferences::windowsKeys},
         {"prefs.clipboard", &ViewerPreferences::clipboard}, {"prefs.audio", &ViewerPreferences::audio},
+        {"prefs.graphics", &ViewerPreferences::graphicsCompatibility},
         {"prefs.update", &ViewerPreferences::autoUpdate}};
     bool Live() const { return panel.model_.state == "ready"; }
     explicit Flyout(Ui& parent, FlyoutKind page, ButtonId button)
@@ -131,22 +132,24 @@ struct Ui::Flyout : std::enable_shared_from_this<Ui::Flyout> {
                 [](int i) { return W(i ? "btn.lang.toEn" : "btn.lang.toZh"); },
                 [&](int i) { return m.english == (i == 1); });
 
-        panel.FillRect(RectF(20, 212, width - 20, 213), p.line);
-        panel.DrawTextRect(W("prefs.desktop"), panel.tfBrand_, RectF(20, 216, 145, 240), p.muted);
-        panel.DrawTextRect(W("prefs.next"), panel.tfSmall_, RectF(145, 216, width - 20, 240), p.muted, 1, trailing);
+        panel.FillRect(RectF(20, 199, width - 20, 200), p.line);
+        panel.DrawTextRect(W("prefs.desktop"), panel.tfBrand_, RectF(20, 202, 145, 226), p.muted);
+        panel.DrawTextRect(W("prefs.next"), panel.tfSmall_, RectF(145, 202, width - 20, 226), p.muted, 1, trailing);
         for (int i = 0; i < static_cast<int>(std::size(toggles)); ++i) {
             const auto& item = toggles[i];
             const bool on = m.preferences.*item.field;
             const int id = Preference + i;
-            const float y = i == 6 ? 380.0f : (i < 3 ? 118 : 240) + (i % 3) * 30.0f;
-            const auto row = RectF(11, y, i == 6 ? 194.0f : width - 11, y + 30);
+            const bool updateRow = item.field == &ViewerPreferences::autoUpdate;
+            const float y = updateRow ? 380.0f : i < 3 ? 116 + i * 27.0f : 226 + (i - 3) * 27.0f;
+            const auto row = RectF(11, y, updateRow ? 194.0f : width - 11, y + (updateRow ? 30 : 27));
+            const float cy = (row.top + row.bottom) / 2;
             if (Hot(id)) panel.FillRound(row, 8, down == id ? p.selected : p.hover);
-            panel.DrawTextRect(W(item.label), panel.tfButton_, RectF(20, y, row.right - 45, y + 30), p.text);
+            panel.DrawTextRect(W(item.label), panel.tfButton_, RectF(20, y, row.right - 45, row.bottom), p.text);
             const float right = row.right - 9;
-            panel.FillRound(RectF(right - 32, y + 6, right, y + 24), 9,
+            panel.FillRound(RectF(right - 32, cy - 9, right, cy + 9), 9,
                             on ? 0x1268EB : panel.dark_ ? 0x626262 : 0xB5B5B5);
             const float knob = right - (on ? 9 : 23);
-            panel.FillRound(RectF(knob - 7, y + 8, knob + 7, y + 22), 7, 0xFFFFFF);
+            panel.FillRound(RectF(knob - 7, cy - 7, knob + 7, cy + 7), 7, 0xFFFFFF);
             Add(id, row);
         }
         auto link = [&](int id, float x, Icon icon, const char* label) {
@@ -680,6 +683,8 @@ bool Ui::CheckNativeFlyouts() {
     callbacks_.onCheckUpdate = [&] { checked = true; };
     flyout_->Choose(Flyout::CheckUpdate);
     flyout_->Choose(Flyout::Preference + 6);
+    if (!model_.preferences.graphicsCompatibility || !model_.preferences.autoUpdate) return false;
+    flyout_->Choose(Flyout::Preference + 7);
     if (!checked || model_.preferences.autoUpdate) return false;
     writable = false;
     key(VK_RETURN);

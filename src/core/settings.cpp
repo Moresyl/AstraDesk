@@ -51,6 +51,7 @@ Json Settings::ToJson() const {
     j["windowsKeys"] = viewer.windowsKeys;
     j["clipboard"] = viewer.clipboard;
     j["audio"] = viewer.audio;
+    j["graphicsCompatibility"] = viewer.graphicsCompatibility;
     return j;
 }
 
@@ -73,6 +74,7 @@ Settings Settings::FromJson(const Json& j) {
     s.viewer.windowsKeys = j.boolVal("windowsKeys", s.viewer.windowsKeys);
     s.viewer.clipboard = j.boolVal("clipboard", s.viewer.clipboard);
     s.viewer.audio = j.boolVal("audio", s.viewer.audio);
+    s.viewer.graphicsCompatibility = j.boolVal("graphicsCompatibility", s.viewer.graphicsCompatibility);
     return s;
 }
 

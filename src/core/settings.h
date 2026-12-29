@@ -14,6 +14,7 @@ struct ViewerPreferences {
     bool windowsKeys = true;
     bool clipboard = false;
     bool audio = false;
+    bool graphicsCompatibility = false;
 
     bool operator==(const ViewerPreferences&) const = default;
 };
