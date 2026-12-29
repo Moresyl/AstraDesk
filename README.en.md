@@ -24,6 +24,19 @@ AstraDesk runs a local MCP server. Codex, Claude Code and other MCP clients can 
 
 > Call only `astradesk_status`. Tell me whether `desktopAvailable` is true. Do not take screenshots or interact with apps.
 
+<details>
+<summary>Claude Code quick setup · status only</summary>
+
+Open AstraDesk and run this once in PowerShell from your project directory. Skip this step if you already configured Claude Code through the app.
+
+```powershell
+claude mcp add --scope local --transport stdio astradesk -- "$env:LOCALAPPDATA\Programs\AstraDesk\app\AstraDesk.exe" mcp --read-only --only astradesk_status
+```
+
+Adjust the path if you used a custom install folder. Restart Claude Code to load this local MCP server with only `astradesk_status` enabled.
+
+</details>
+
 To check a button or menu without sharing screenshots, use the [read-only inspection skill](skills/astradesk-inspect/SKILL.md). For status checks, see [DeepSeek Harness](docs/DSH.md), [OpenClaw](docs/openclaw/README.md) or the [DeepChat, Python and Java examples](docs/STATUS-CLIENTS.md).
 
 <div align="center">

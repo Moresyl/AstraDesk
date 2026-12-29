@@ -28,6 +28,19 @@
 
 > 只调用 `astradesk_status`，告诉我独立桌面是否可用。不要截图或操作应用。
 
+<details>
+<summary>Claude Code 快速接入 · 仅查询状态</summary>
+
+打开 AstraDesk，在项目目录用 PowerShell 运行一次。若已在「MCP 接入」中完成配置，可跳过此步。
+
+```powershell
+claude mcp add --scope local --transport stdio astradesk -- "$env:LOCALAPPDATA\Programs\AstraDesk\app\AstraDesk.exe" mcp --read-only --only astradesk_status
+```
+
+如更改过安装目录，请替换程序路径。重新打开 Claude Code 后，这个本地 MCP Server 只提供 `astradesk_status`。
+
+</details>
+
 <div align="center">
 <img src="docs/images/mcp-dark.png" width="41%" alt="MCP 客户端与权限选择">
 <img src="docs/images/settings.png" width="41%" alt="桌面偏好和自动更新">
