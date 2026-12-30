@@ -11,14 +11,13 @@
 [![Windows x64](https://img.shields.io/badge/Windows-x64-3560e8?style=flat-square)](https://github.com/Moresyl/AstraDesk/releases/latest)
 [![MCP](https://img.shields.io/badge/MCP-stdio-222222?style=flat-square)](docs/MCP.md)
 [![License](https://img.shields.io/badge/license-MIT-3560e8?style=flat-square)](LICENSE)
+[![已收录于 TensorBlock MCP 目录](https://mcp-index.tensorblock.co/v1/servers/github-moresyl-astradesk-00cd6c14/badge.svg)](https://www.tensorblock.co/mcp/servers/github-moresyl-astradesk-00cd6c14)
 
 [**下载 EXE 一键安装版**](https://github.com/Moresyl/AstraDesk/releases/download/v0.5.1/AstraDesk-0.5.1-windows-x64-setup.exe)　·　[下载 MSI](https://github.com/Moresyl/AstraDesk/releases/download/v0.5.1/AstraDesk-0.5.1-windows-x64.msi)　·　[使用指南](docs/USAGE.md)
 
 <img src="docs/images/home.png" width="900" alt="AstraDesk 首页和左侧导航">
 
 </div>
-
-[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-moresyl-astradesk-00cd6c14/badge.svg)](https://www.tensorblock.co/mcp/servers/github-moresyl-astradesk-00cd6c14)
 
 ## 开始使用
 

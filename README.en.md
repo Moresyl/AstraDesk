@@ -8,13 +8,13 @@
 
 [简体中文](README.md) · English
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-moresyl-astradesk-00cd6c14/badge.svg)](https://www.tensorblock.co/mcp/servers/github-moresyl-astradesk-00cd6c14)
+
 [**Download for Windows x64**](https://github.com/Moresyl/AstraDesk/releases/latest) · [MCP guide in Chinese](docs/MCP.md) · [MIT license](LICENSE)
 
 <img src="docs/images/home-en.png" width="900" alt="AstraDesk home screen with desktop controls and quick start guide">
 
 </div>
-
-[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-moresyl-astradesk-00cd6c14/badge.svg)](https://www.tensorblock.co/mcp/servers/github-moresyl-astradesk-00cd6c14)
 
 AstraDesk runs a local MCP server. Codex, Claude Code and other MCP clients can inspect windows, read UI Automation controls and interact with apps in a Windows child session while you work on your main desktop.
 
