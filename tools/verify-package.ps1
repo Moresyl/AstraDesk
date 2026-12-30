@@ -31,12 +31,13 @@ foreach ($row in (Get-InstallerRows 'SELECT Component,ComponentId,KeyPath FROM C
 Assert-Package ($components.Binary[1] -eq '{1AB9EFFF-448D-48EE-A882-D0AB95F68525}' -and
     $components.Binary[2] -ceq 'AppExe') 'Binary registration does not match install_path.h'
 $links = @(Get-InstallerRows 'SELECT Shortcut,Directory_,Component_,Target,Icon_,WkDir FROM Shortcut' 6)
-Assert-Package ($links.Count -eq 2) 'Expected two shortcuts'
+Assert-Package ($links.Count -eq 4) 'Expected two theme choices for each shortcut'
 foreach ($row in $links) {
-    Assert-Package ($row[3] -eq '[#AppExe]' -and $row[4] -eq 'AstraDesk.ico' -and
+    $tile = if ($row[2] -like '*White') { 'AstraDeskWhite.ico' } else { 'AstraDesk.ico' }
+    Assert-Package ($row[3] -eq '[#AppExe]' -and $row[4] -eq $tile -and
         $row[5] -eq 'INSTALLFOLDER') "Invalid target or icon on $($row[0])"
-    Assert-Package (($row[1] -eq 'DesktopFolder' -and $row[2] -eq 'DesktopLink') -or
-        ($row[1] -eq 'ProgramMenuFolder' -and $row[2] -eq 'App')) 'Unexpected shortcut component'
+    Assert-Package (($row[1] -eq 'DesktopFolder' -and $row[2] -in 'DesktopLink','DesktopWhite') -or
+        ($row[1] -eq 'ProgramMenuFolder' -and $row[2] -in 'MenuLink','MenuWhite')) 'Unexpected shortcut component'
 }
 $ui = @(Get-InstallerRows 'SELECT Action,Condition FROM InstallUISequence ORDER BY Sequence' 2)
 $actions = @($ui | ForEach-Object { $_[0] })
@@ -46,7 +47,8 @@ $events = @(Get-InstallerRows 'SELECT Dialog_,Control_,Event,Argument,Condition 
 $types = @{}
 foreach ($row in (Get-InstallerRows 'SELECT Action,Type FROM CustomAction' 2)) { $types[$row[0]] = [int]$row[1] }
 $sequence = @(Get-InstallerRows 'SELECT Action,Condition FROM InstallExecuteSequence ORDER BY Sequence' 2)
-function Test-InstallPlan([string]$Name, [hashtable]$Inputs, [string]$Expected, [bool]$Shortcut, [string]$Click = '') {
+function Test-InstallPlan([string]$Name, [hashtable]$Inputs, [string]$Expected, [bool]$Shortcut,
+                          [string]$Click = '', [switch]$White) {
     # MSIOPENPACKAGEFLAGS_IGNOREMACHINESTATE avoids applying any installed product state.
     $session = $installer.OpenPackage($path, 1)
     function Set-PlanValue([string]$Key, [string]$Value) {
@@ -82,10 +84,14 @@ function Test-InstallPlan([string]$Name, [hashtable]$Inputs, [string]$Expected, 
     }
     Invoke-CostSteps $sequence
     $target = Get-MsiField $session Property 'INSTALLFOLDER'
-    $desktop = Get-MsiField $session ComponentRequestState 'DesktopLink'
+    $desktopDark = (Get-MsiField $session ComponentRequestState 'DesktopLink') -eq 3
+    $desktopWhite = (Get-MsiField $session ComponentRequestState 'DesktopWhite') -eq 3
+    $menuDark = (Get-MsiField $session ComponentRequestState 'MenuLink') -eq 3
+    $menuWhite = (Get-MsiField $session ComponentRequestState 'MenuWhite') -eq 3
     Assert-Package ($target -eq $Expected) "$Name installed to unexpected path $target"
     Assert-Package ((Get-MsiField $session Property 'DESKTOPSHORTCUT') -eq [string][int]$Shortcut -and
-        ($desktop -eq 3) -eq $Shortcut) "$Name incorrect desktop choice"
+        $desktopDark -eq ($Shortcut -and !$White) -and $desktopWhite -eq ($Shortcut -and $White)) "$Name incorrect desktop choice"
+    Assert-Package ($menuDark -eq (!$White) -and $menuWhite -eq $White.IsPresent) "$Name incorrect Start menu icon"
     Assert-Package ((Get-MsiField $session ComponentRequestState 'Binary') -eq 3 -and
         (Get-MsiField $session ComponentRequestState 'App') -eq 3) "$Name missing application"
     $null = [Runtime.InteropServices.Marshal]::FinalReleaseComObject($session)
@@ -102,3 +108,8 @@ Test-InstallPlan 'explicit install directory' @{INSTALLFOLDER=$custom; PREVIOUSF
 Test-InstallPlan 'explicit shortcut opt-out' @{DESKTOPSHORTCUT='0'} $default $false
 Test-InstallPlan 'interactive disable' @{} $default $false off
 Test-InstallPlan 'interactive enable' $old $custom $true on
+Test-InstallPlan 'dark shell, light apps' @{SYSTEMLIGHT='#0'; APPLIGHT='#1'} $default $true -White
+Test-InstallPlan 'light shell, dark apps' @{SYSTEMLIGHT='#1'; APPLIGHT='#0'} $default $true
+Test-InstallPlan 'fallback to dark apps' @{APPLIGHT='#0'} $default $true -White
+Test-InstallPlan 'dark shell desktop opt-out' @{SYSTEMLIGHT='#0'; DESKTOPSHORTCUT='0'} $default $false -White
+Test-InstallPlan 'dark shell upgrade' @{SYSTEMLIGHT='#0'; PREVIOUSFOLDER=$custom} $custom $true -White

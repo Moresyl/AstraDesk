@@ -1,8 +1,9 @@
-"""Generates resources/AstraDesk.ico (PNG-compressed ICO) with the AstraDesk mark.
+"""Generate the dark and white tiles for light and dark Windows shells.
 
 Pure standard library. Usage: python tools/make_icon.py resources/AstraDesk.ico
 """
 import math
+from pathlib import Path
 import struct
 import sys
 import zlib
@@ -41,16 +42,17 @@ def star_alpha(x, y, cx, cy, radius, power=0.55, soft=0.035):
     return 1.0 - smooth(1.0 - soft, 1.0 + soft, v)
 
 
-def render(size):
+def render(size, white=False):
     ss = 4
     n = size * ss
     out = bytearray(size * size * 4)
-    bg_top = (22, 26, 36)
-    bg_bottom = (11, 13, 18)
-    border = (44, 52, 70)
-    accent_top = (150, 190, 255)
-    accent_bottom = (79, 110, 255)
-    accent_soft = (120, 160, 255)
+    bg_top = (255, 255, 255) if white else (22, 26, 36)
+    bg_bottom = (246, 248, 255) if white else (11, 13, 18)
+    border = (206, 214, 228) if white else (44, 52, 70)
+    accent_top = (59, 106, 234) if white else (150, 190, 255)
+    accent_bottom = (28, 48, 137) if white else (79, 110, 255)
+    accent_soft = (76, 112, 220) if white else (120, 160, 255)
+    center = (16, 30, 81) if white else (240, 246, 255)
 
     for py in range(size):
         for px in range(size):
@@ -83,7 +85,7 @@ def render(size):
                         col = mix(col, grad, s)
                         # bright core
                         core = star_alpha(x, y, 0.46, 0.55, 0.17, 0.52, 0.12)
-                        col = mix(col, (240, 246, 255), core * 0.55)
+                        col = mix(col, center, core * 0.55)
                     # faint horizon line ("desk")
                     if 0.66 < y < 0.685 and 0.24 < x < 0.62:
                         col = mix(col, accent_soft, 0.45 * (1.0 - abs(x - 0.43) / 0.19))
@@ -100,10 +102,9 @@ def render(size):
     return bytes(out)
 
 
-def main():
-    target = sys.argv[1] if len(sys.argv) > 1 else "resources/AstraDesk.ico"
+def write_icon(target, white):
     sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256]
-    images = [(s, png_bytes(s, s, render(s))) for s in sizes]
+    images = [(s, png_bytes(s, s, render(s, white))) for s in sizes]
     header = struct.pack("<HHH", 0, 1, len(images))
     entries = b""
     offset = 6 + 16 * len(images)
@@ -117,4 +118,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    target = Path(sys.argv[1] if len(sys.argv) > 1 else "resources/AstraDesk.ico")
+    write_icon(target, False)
+    write_icon(target.with_name(target.stem + "White.ico"), True)

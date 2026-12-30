@@ -4,6 +4,8 @@
 
 #include "core/i18n.h"
 #include "core/log.h"
+#include "daemon/shell_icons.h"
+#include "icon_ids.h"
 #include "mcp/clients.h"
 
 #include <cmath>
@@ -80,7 +82,8 @@ bool Ui::Create(HINSTANCE instance, UiCallbacks callbacks, int initialShow, std:
     wc.lpfnWndProc = &Ui::WndProc;
     wc.hInstance = instance;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    wc.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(1));
+    const bool white = icons::DarkShell();
+    wc.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(white ? IDI_ASTRADESK_WHITE : IDI_ASTRADESK_DARK));
     wc.hIconSm = wc.hIcon;
     wc.lpszClassName = kWindowClass;
     if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
@@ -106,6 +109,7 @@ bool Ui::Create(HINSTANCE instance, UiCallbacks callbacks, int initialShow, std:
     threadId_ = GetCurrentThreadId();
     dpi_ = GetDpiForWindow(hwnd_);
     if (dpi_ == 0) dpi_ = 96;
+    SetShellIcons(white);
 
     SetTheme();
     SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
@@ -143,6 +147,9 @@ void Ui::Destroy() {
         DestroyWindow(hwnd_);
         hwnd_ = nullptr;
     }
+    if (largeIcon_) DestroyIcon(std::exchange(largeIcon_, nullptr));
+    if (smallIcon_) DestroyIcon(std::exchange(smallIcon_, nullptr));
+    iconDpi_ = 0;
     DiscardDeviceResources();
     hits_.clear();
 }
@@ -342,7 +349,7 @@ void Ui::Balloon(const std::string& title, const std::string& text) {
     nid.hWnd = hwnd_;
     nid.uID = 1;
     nid.uFlags = NIF_INFO;
-    nid.hBalloonIcon = LoadIconW(instance_, MAKEINTRESOURCEW(1));
+    nid.hBalloonIcon = largeIcon_;
     nid.dwInfoFlags = NIIF_NOSOUND | (nid.hBalloonIcon ? NIIF_USER | NIIF_LARGE_ICON : NIIF_NONE);
     const std::wstring t = Utf8ToWide(title).substr(0, 63);
     const std::wstring m = Utf8ToWide(text).substr(0, 255);
@@ -924,6 +931,43 @@ void Ui::OnMouseUp(float xDip, float yDip) {
 
 // ====================================================================== tray
 
+void Ui::SetShellIcons(bool white) {
+    if (!hwnd_ || !instance_ || (white == whiteIcon_ && iconDpi_ == dpi_)) return;
+    const auto resource = MAKEINTRESOURCEW(white ? IDI_ASTRADESK_WHITE : IDI_ASTRADESK_DARK);
+    auto load = [&](int metric) {
+        const int size = GetSystemMetricsForDpi(metric, dpi_);
+        return static_cast<HICON>(LoadImageW(instance_, resource, IMAGE_ICON, size, size, 0));
+    };
+    HICON bigTile = load(SM_CXICON), smallTile = load(SM_CXSMICON);
+    if (!bigTile || !smallTile) {
+        if (bigTile) DestroyIcon(bigTile);
+        if (smallTile) DestroyIcon(smallTile);
+        return;
+    }
+    const bool changed = iconDpi_ && white != whiteIcon_;
+    whiteIcon_ = white;
+    iconDpi_ = dpi_;
+    const auto oldLarge = std::exchange(largeIcon_, bigTile);
+    const auto oldSmall = std::exchange(smallIcon_, smallTile);
+    SendMessageW(hwnd_, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(bigTile));
+    SendMessageW(hwnd_, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(smallTile));
+    if (trayAdded_) {
+        NOTIFYICONDATAW nid{};
+        nid.cbSize = sizeof(nid);
+        nid.hWnd = hwnd_;
+        nid.uID = 1;
+        nid.uFlags = NIF_ICON;
+        nid.hIcon = smallTile;
+        if (!Shell_NotifyIconW(NIM_MODIFY, &nid)) {
+            trayAdded_ = false;
+            AddTrayIcon();
+        }
+    }
+    if (oldLarge) DestroyIcon(oldLarge);
+    if (oldSmall) DestroyIcon(oldSmall);
+    if (changed && callbacks_.onShellTheme) callbacks_.onShellTheme();
+}
+
 void Ui::AttachShell() {
     if (shellAttached_ || !hwnd_) return;
     shellAttached_ = true;
@@ -940,8 +984,7 @@ void Ui::AddTrayIcon() {
     nid.uID = 1;
     nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     nid.uCallbackMessage = kMsgTray;
-    const int iconSize = GetSystemMetricsForDpi(SM_CXSMICON, dpi_);
-    nid.hIcon = static_cast<HICON>(LoadImageW(instance_, MAKEINTRESOURCEW(1), IMAGE_ICON, iconSize, iconSize, LR_SHARED));
+    nid.hIcon = smallIcon_;
     if (!nid.hIcon) nid.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
     std::wstring tip = W("tray.tip");
     if (!model_.stateLabel.empty()) tip += L" — " + W(model_.stateLabel);
@@ -1023,6 +1066,7 @@ bool Ui::CheckNativeFrame() {
     });
     frame.dpi_ = GetDpiForWindow(hwnd);
     if (!frame.dpi_) return false;
+    frame.instance_ = wc.hInstance;
     RECT outer{}, inner{};
     GetWindowRect(hwnd, &outer);
     GetClientRect(hwnd, &inner);
@@ -1054,8 +1098,18 @@ bool Ui::CheckNativeFrame() {
         const auto error = std::abs(int64_t{w} * height - int64_t{h} * width);
         return (left + right == 0 && error * 2 <= width) || (top + bottom == 0 && error * 2 <= height);
     };
+    int themeChanges = 0;
+    frame.callbacks_.onShellTheme = [&] { ++themeChanges; };
     for (UINT dpi : {96u, 120u, 144u, 192u}) {
         frame.dpi_ = dpi;
+        const int before = themeChanges;
+        for (bool white : {false, true, true, false}) {
+            frame.SetShellIcons(white);
+            if (frame.iconDpi_ != dpi || frame.whiteIcon_ != white || !frame.largeIcon_ || !frame.smallIcon_ ||
+                SendMessageW(hwnd, WM_GETICON, ICON_BIG, 0) != reinterpret_cast<LRESULT>(frame.largeIcon_) ||
+                SendMessageW(hwnd, WM_GETICON, ICON_SMALL, 0) != reinterpret_cast<LRESULT>(frame.smallIcon_)) return false;
+        }
+        if (themeChanges != before + 2) return false;
         auto px = [dpi](int dip) { return MulDiv(dip, dpi, 96); };
         // Exercise the compatibility path even when the local DWM supports corners.
         frame.UpdateRegion(true);
@@ -1078,6 +1132,12 @@ bool Ui::CheckNativeFrame() {
         if (!fitted(area, frame.ViewerRectPx(), 1920, 1080)) return false;
         frame.detailsOpen_ = false;
     }
+    frame.callbacks_.onShellTheme = {};
+    frame.model_.theme = icons::DarkShell() ? "light" : "dark";
+    frame.SetShellIcons(!icons::DarkShell());
+    SendMessageW(hwnd, WM_THEMECHANGED, 0, 0);
+    if (frame.whiteIcon_ != icons::DarkShell()) return false;
+    frame.model_.theme = "system";
     int layouts = 0;
     frame.callbacks_.onLayout = [&] { ++layouts; };
     frame.dpi_ = 96;
@@ -1096,7 +1156,6 @@ bool Ui::CheckNativeFrame() {
     frame.callbacks_.onLayout = {};
     GetClientRect(hwnd, &inner);
     frame.dpi_ = GetDpiForWindow(hwnd);
-    frame.instance_ = wc.hInstance;
     if (!frame.CheckNativeFlyouts()) return false;
     frame.fullscreen_ = true;
     if (!checkCorners(false) || hit(1, 1) != HTCLIENT ||
@@ -1206,12 +1265,14 @@ LRESULT Ui::Handle(UINT msg, WPARAM wParam, LPARAM lParam) {
             }
             break;
         case WM_CREATE:
+        case WM_THEMECHANGED:
         case WM_SETTINGCHANGE: {
             BOOL enabled = TRUE;
             SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &enabled, 0);
             motionEnabled_ = enabled != FALSE;
             UpdateAnimation();
             if (msg == WM_CREATE) return 0;
+            SetShellIcons(icons::DarkShell());
             if (model_.theme == "system") {
                 SetTheme();
                 RefreshSettings();
@@ -1248,6 +1309,7 @@ LRESULT Ui::Handle(UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_DPICHANGED: {
             dpi_ = HIWORD(wParam);
             if (dpi_ == 0) dpi_ = 96;
+            SetShellIcons(icons::DarkShell());
             if (windowTarget_) windowTarget_->SetDpi(static_cast<float>(dpi_), static_cast<float>(dpi_));
             const RECT* suggested = reinterpret_cast<const RECT*>(lParam);
             if (suggested && hwnd_) {
@@ -1424,6 +1486,7 @@ LRESULT Ui::Handle(UINT msg, WPARAM wParam, LPARAM lParam) {
         default:
             if (taskbarCreatedMsg_ != 0 && msg == taskbarCreatedMsg_) {
                 trayAdded_ = false;
+                SetShellIcons(icons::DarkShell());
                 AddTrayIcon();
                 return 0;
             }

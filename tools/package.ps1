@@ -14,7 +14,8 @@ try {
     if ($app.VersionInfo.ProductVersion -notmatch '^(\d+\.\d+\.\d+)\.0$') { throw 'Invalid version.' }
     $version = $Matches[1]
     $msi = "$build\AstraDesk.msi"
-    & wix build -arch x64 -d "Version=$version" -d "Exe=$($app.FullName)" -d "Icon=$root\resources\AstraDesk.ico" -pdbtype none -o $msi "$root\packaging\AstraDesk.wxs"
+    & wix build -arch x64 -d "Version=$version" -d "Exe=$($app.FullName)" -d "Icon=$root\resources\AstraDesk.ico" `
+        -d "WhiteIcon=$root\resources\AstraDeskWhite.ico" -pdbtype none -o $msi "$root\packaging\AstraDesk.wxs"
     if ($LASTEXITCODE) { throw 'WiX build failed.' }
     & pwsh -NoProfile -NonInteractive -File "$PSScriptRoot\verify-package.ps1" -Msi $msi
     if ($LASTEXITCODE) { throw 'MSI install plan verification failed.' }

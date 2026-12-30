@@ -12,7 +12,9 @@
 #include "daemon/lease.h"
 #include "core/preconditions.h"
 #include "daemon/continuity.h"
+#include "daemon/shell_icons.h"
 #include "daemon/ui.h"
+#include <shlobj.h>
 #include <wincodec.h>
 #include <commctrl.h>
 #include "seat/element_actions.h"
@@ -1320,6 +1322,44 @@ bool SavePreview(IWICImagingFactory* wic, IWICBitmap* bitmap, const std::wstring
            SUCCEEDED(frame->WriteSource(bitmap, nullptr)) && SUCCEEDED(frame->Commit()) && SUCCEEDED(encoder->Commit());
 }
 
+bool CheckThemedShortcut() {
+    namespace icons = daemon::icons;
+    const auto dir = std::filesystem::path(Paths::StateDir()) / Utf8ToWide("icons-" + RandomHex(12));
+    if (!EnsureDir(Paths::StateDir()) || !CreateDirectoryW(dir.c_str(), nullptr)) return false;
+    const auto link = (dir / L"AstraDesk.lnk").wstring();
+    const auto exe = Paths::ExePath();
+    ScopeExit clean([&] {
+        DeleteFileW(link.c_str());
+        RemoveDirectoryW(dir.c_str());
+    });
+    if (icons::UpdateShortcut(link, exe, true) || FileExists(link)) return false;
+    auto write = [&](const std::wstring& icon) {
+        ComPtr<IShellLinkW> shell;
+        ComPtr<IPersistFile> file;
+        return SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(shell.put()))) &&
+               SUCCEEDED(shell.As(file)) && SUCCEEDED(shell->SetPath(exe.c_str())) &&
+               SUCCEEDED(shell->SetArguments(L"--hidden")) && SUCCEEDED(shell->SetIconLocation(icon.c_str(), 0)) &&
+               SUCCEEDED(file->Save(link.c_str(), TRUE));
+    };
+    auto check = [&](int expected) {
+        ComPtr<IShellLinkW> shell;
+        ComPtr<IPersistFile> file;
+        std::wstring path(32768, L'\0');
+        wchar_t args[32]{};
+        int index = -1;
+        return SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(shell.put()))) &&
+               SUCCEEDED(shell.As(file)) && SUCCEEDED(file->Load(link.c_str(), STGM_READ)) &&
+               SUCCEEDED(shell->GetIconLocation(path.data(), static_cast<int>(path.size()), &index)) &&
+               index == expected && !_wcsicmp(path.c_str(), exe.c_str()) &&
+               SUCCEEDED(shell->GetArguments(args, _countof(args))) && !wcscmp(args, L"--hidden");
+    };
+    const auto cached = (dir / L"{77970971-B6DB-4D35-B334-201C76ABE460}" / L"AstraDesk.ico").wstring();
+    return write(cached) && !icons::UpdateShortcut(link, exe + L".other", true) &&
+           icons::UpdateShortcut(link, exe, true) && check(1) && !icons::UpdateShortcut(link, exe, true) &&
+           icons::UpdateShortcut(link, exe, false) && check(0) &&
+           write((dir / L"custom.ico").wstring()) && !icons::UpdateShortcut(link, exe, true);
+}
+
 void TestUi(TestCase& out, bool save) {
     Suite s("ui.layout");
     const HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
@@ -1333,7 +1373,8 @@ void TestUi(TestCase& out, bool save) {
     s.Check(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
                                       IID_PPV_ARGS(wic.put()))) &&
                 SUCCEEDED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2d.put())), "WIC/Direct2D");
-    s.Check(daemon::Ui::CheckNativeFrame(), "native frame, flyouts, minimize, close to tray and viewer at 100-200% DPI");
+    s.Check(CheckThemedShortcut(), "shortcut icon switching, launch arguments and user overrides");
+    s.Check(daemon::Ui::CheckNativeFrame(), "native frame, icons, flyouts, minimize, close to tray and viewer at 100-200% DPI");
     struct Scene { const char* name; const char* state; UINT w, h; bool details; float dpi = 96; bool popup = false; };
     constexpr Scene scenes[] = {{"home", "stopped", 1024, 640, false}, {"small", "stopped", 844, 521, true},
                                 {"live", "ready", 844, 521, false}, {"control", "ready", 1266, 783, true, 144},

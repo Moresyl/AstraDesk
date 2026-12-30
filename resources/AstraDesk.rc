@@ -1,8 +1,9 @@
 #include <winver.h>
 
-#define IDI_APP 1
+#include "icon_ids.h"
 
-IDI_APP ICON "AstraDesk.ico"
+IDI_ASTRADESK_DARK ICON "AstraDesk.ico"
+IDI_ASTRADESK_WHITE ICON "AstraDeskWhite.ico"
 1 24 "app.manifest"
 
 VS_VERSION_INFO VERSIONINFO

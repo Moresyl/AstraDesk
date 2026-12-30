@@ -76,6 +76,7 @@ struct UiCallbacks {
     std::function<void()> onSignIn;
     std::function<void(std::string, bool)> onCopyConfig;
     std::function<void(std::string)> onTheme;
+    std::function<void()> onShellTheme;
     std::function<bool(const ViewerPreferences&)> onPreferences;
     std::function<void()> onCheckUpdate;
     std::function<void()> onSetup;
@@ -237,6 +238,7 @@ private:
     void ToggleDetails();
     void ScrollDetails(float delta);
     void AddTrayIcon();
+    void SetShellIcons(bool white);
     void AttachShell();
     void RemoveTrayIcon();
     void UpdateTrayTip();
@@ -299,6 +301,10 @@ private:
     std::wstring toastText_;
     uint64_t toastUntil_ = 0;
     bool trayAdded_ = false;
+    HICON largeIcon_ = nullptr;
+    HICON smallIcon_ = nullptr;
+    UINT iconDpi_ = 0;
+    bool whiteIcon_ = false;
     bool shellAttached_ = false;
     bool balloonShown_ = false;
     UINT taskbarCreatedMsg_ = 0;

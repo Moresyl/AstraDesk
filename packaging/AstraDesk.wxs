@@ -8,10 +8,19 @@
     <Property Id="REBOOT" Value="ReallySuppress" />
     <Property Id="ARPNOMODIFY" Value="1" />
     <Icon Id="AstraDesk.ico" SourceFile="$(Icon)" />
+    <Icon Id="AstraDeskWhite.ico" SourceFile="$(WhiteIcon)" />
     <Property Id="ARPPRODUCTICON" Value="AstraDesk.ico" />
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/Moresyl/AstraDesk" />
     <Property Id="INSTALLFOLDER" Secure="yes" />
     <Property Id="DESKTOPSHORTCUT" Secure="yes" />
+    <Property Id="SYSTEMLIGHT">
+      <RegistrySearch Id="FindSystemLight" Root="HKCU" Bitness="always64" Type="raw"
+                      Key="Software\Microsoft\Windows\CurrentVersion\Themes\Personalize" Name="SystemUsesLightTheme" />
+    </Property>
+    <Property Id="APPLIGHT">
+      <RegistrySearch Id="FindAppLight" Root="HKCU" Bitness="always64" Type="raw"
+                      Key="Software\Microsoft\Windows\CurrentVersion\Themes\Personalize" Name="AppsUseLightTheme" />
+    </Property>
     <Property Id="PREVIOUSFOLDER">
       <RegistrySearch Id="FindInstallDir" Root="HKCU" Key="Software\Moresyl\AstraDesk"
                       Name="InstallDir" Type="raw" Bitness="always64" />
@@ -28,6 +37,9 @@
                  Condition='PREVIOUSDESKTOP = "0" AND NOT DESKTOPSHORTCUT' />
     <SetProperty Id="DESKTOPSHORTCUT" Action="DefaultDesktop" After="RestoreDesktop" Value="1"
                  Condition="NOT DESKTOPSHORTCUT" />
+    <!-- AppSearch prefixes a raw DWORD with '#'. Pick the tile before first launch, even on MSI-only installs. -->
+    <SetProperty Id="WhiteTile" After="DefaultDesktop" Value="1"
+                 Condition='SYSTEMLIGHT = "#0" OR (NOT SYSTEMLIGHT AND APPLIGHT = "#0")' />
     <?include dialogs.wxi ?>
     <StandardDirectory Id="DesktopFolder" />
     <StandardDirectory Id="ProgramMenuFolder" />
@@ -39,18 +51,32 @@
               <File Id="AppExe" Source="$(Exe)" KeyPath="yes" />
             </Component>
             <Component Id="App" Guid="340F1970-A2B7-47AF-8855-DF3147C1EE23" Bitness="always64">
-              <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="AstraDesk" Icon="AstraDesk.ico"
-                        Target="[#AppExe]" WorkingDirectory="INSTALLFOLDER" />
               <RegistryValue Root="HKCU" Key="Software\Moresyl\AstraDesk" Name="InstallDir" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
               <RegistryValue Root="HKCU" Key="Software\Moresyl\AstraDesk" Name="DesktopShortcut" Type="string" Value="[DESKTOPSHORTCUT]" />
               <RemoveFolder Id="RemoveApp" On="uninstall" />
               <RemoveFolder Id="RemoveVendor" Directory="VendorDir" On="uninstall" />
             </Component>
+            <Component Id="MenuLink" Guid="C750D322-B406-4CC8-8222-A36267330D2E" Bitness="always64" Condition="NOT WhiteTile">
+              <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="AstraDesk" Icon="AstraDesk.ico"
+                        Target="[#AppExe]" WorkingDirectory="INSTALLFOLDER" />
+              <RegistryValue Root="HKCU" Key="Software\Moresyl\AstraDesk" Name="MenuLink" Type="integer" Value="1" KeyPath="yes" />
+            </Component>
+            <Component Id="MenuWhite" Guid="CB90973D-635C-43D6-90F1-66696A0F6997" Bitness="always64" Condition="WhiteTile">
+              <Shortcut Id="StartMenuWhite" Directory="ProgramMenuFolder" Name="AstraDesk" Icon="AstraDeskWhite.ico"
+                        Target="[#AppExe]" WorkingDirectory="INSTALLFOLDER" />
+              <RegistryValue Root="HKCU" Key="Software\Moresyl\AstraDesk" Name="MenuWhite" Type="integer" Value="1" KeyPath="yes" />
+            </Component>
             <Component Id="DesktopLink" Guid="2FC5F941-8B20-4DC6-B657-1AF83E626424" Bitness="always64"
-                       Condition='DESKTOPSHORTCUT = "1"'>
+                       Condition='DESKTOPSHORTCUT = "1" AND NOT WhiteTile'>
               <Shortcut Id="Desktop" Directory="DesktopFolder" Name="AstraDesk" Icon="AstraDesk.ico"
                         Target="[#AppExe]" WorkingDirectory="INSTALLFOLDER" />
               <RegistryValue Root="HKCU" Key="Software\Moresyl\AstraDesk" Name="DesktopLink" Type="integer" Value="1" KeyPath="yes" />
+            </Component>
+            <Component Id="DesktopWhite" Guid="BF8635A1-55E2-497D-90FB-6F08196B5C55" Bitness="always64"
+                       Condition='DESKTOPSHORTCUT = "1" AND WhiteTile'>
+              <Shortcut Id="DesktopWhite" Directory="DesktopFolder" Name="AstraDesk" Icon="AstraDeskWhite.ico"
+                        Target="[#AppExe]" WorkingDirectory="INSTALLFOLDER" />
+              <RegistryValue Root="HKCU" Key="Software\Moresyl\AstraDesk" Name="DesktopWhite" Type="integer" Value="1" KeyPath="yes" />
             </Component>
           </Directory>
         </Directory>
@@ -59,7 +85,10 @@
     <Feature Id="DesktopApp" Title="AstraDesk" Level="1">
       <ComponentRef Id="Binary" />
       <ComponentRef Id="App" />
+      <ComponentRef Id="MenuLink" />
+      <ComponentRef Id="MenuWhite" />
       <ComponentRef Id="DesktopLink" />
+      <ComponentRef Id="DesktopWhite" />
     </Feature>
   </Package>
 </Wix>

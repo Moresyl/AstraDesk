@@ -7,6 +7,7 @@
 #include "core/process.h"
 #include "core/setup.h"
 #include "core/wts.h"
+#include "daemon/shell_icons.h"
 #include "daemon/ui.h"
 #include "mcp/clients.h"
 #include "rdp/pointer_guard.h"
@@ -265,6 +266,9 @@ int Daemon::Run(HINSTANCE instance) {
     };
     cb.onOpenLog = [this] { RequestOpenLog(); };
     cb.onLanguage = [this](bool zh) { RequestSetLanguage(zh); };
+    cb.onShellTheme = [this] {
+        if (installed_) RunBackground(icons::SyncShortcuts);
+    };
     cb.onTheme = [this](const std::string& theme) {
         settings_.theme = theme;
         std::string err;
@@ -355,6 +359,7 @@ int Daemon::Run(HINSTANCE instance) {
 
     installed_ = channel_ == "main" && _wcsicmp(Paths::StateDir().c_str(), Paths::DefaultStateDir().c_str()) == 0 &&
                  update::IsInstalled();
+    if (installed_) RunBackground(icons::SyncShortcuts);
     nextCheck_ = NowMs() + 10000;
     ui_->RunMessageLoop();
 

@@ -70,6 +70,7 @@ set(ASTRADESK_SEAT_SOURCES
 set(ASTRADESK_DAEMON_SOURCES
     src/daemon/lease.cpp
     src/daemon/daemon.cpp
+    src/daemon/shell_icons.cpp
     src/daemon/ui.cpp
     src/daemon/workspace.cpp
     src/daemon/flyout.cpp
@@ -102,6 +103,8 @@ file(READ "src/update/release.pub" release_key)
 string(STRIP "${release_key}" release_key)
 configure_file(src/update/key.h.in generated/update_key.h @ONLY)
 
+set_source_files_properties(resources/AstraDesk.rc PROPERTIES OBJECT_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/resources/AstraDesk.ico;${CMAKE_CURRENT_SOURCE_DIR}/resources/AstraDeskWhite.ico")
 add_executable(AstraDesk WIN32 ${ASTRADESK_SOURCES})
 
 # Only built after tools/package.ps1 has produced the per-user MSI.
